@@ -60,8 +60,8 @@ describe('interruptions during conversion', () => {
     writeFileSync(media('leftover.mp4'), 'x');
     writeFileSync(media('unknown.mp4'), 'x');
     const db = openDb(join(temp.dir, 'library', 'memories.db'));
-    db.planCleanup('leftover.mp4');
-    db.planCleanup(used!);
+    db.planCleanup('media/leftover.mp4');
+    db.planCleanup(`media/${used}`);
     db.close();
     await start(true);
     await expect.poll(() => files('media').sort()).toEqual([used, 'unknown.mp4'].sort());

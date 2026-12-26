@@ -26,7 +26,8 @@ export interface Memory {
   lat: number | null;
   lon: number | null;
   gpsUncertain: number;
-  status: 'active' | 'discarded';
+  /** A deleted memory keeps its row, without files, so that a new import does not bring it back. */
+  status: 'active' | 'discarded' | 'deleted';
   mainFile: string;
   mainSha: string;
   overlayFile: string | null;
@@ -51,7 +52,7 @@ CREATE TABLE IF NOT EXISTS memories (
   lat          REAL,
   lon          REAL,
   gpsUncertain INTEGER NOT NULL DEFAULT 0,
-  status       TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'discarded')),
+  status       TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'discarded', 'deleted')),
   mainFile     TEXT NOT NULL,
   mainSha      TEXT NOT NULL,
   overlayFile  TEXT,
@@ -111,8 +112,11 @@ CREATE TABLE IF NOT EXISTS settings (
   value TEXT NOT NULL
 );
 
--- Video files to remove. Written down before acting, so that the cleanup survives a crash.
+-- Files to remove, relative to the library. Written down before acting, so that the cleanup survives a crash.
 CREATE TABLE IF NOT EXISTS cleanup (file TEXT PRIMARY KEY);`;
+
+/** Files are recorded relative to the library, always with a forward slash. */
+export const mediaPath = (file: string) => `media/${file}`;
 
 export type Db = ReturnType<typeof openDb>;
 
@@ -146,6 +150,9 @@ export function openDb(path: string) {
     );
   }
 
+  const planCleanup = (file: string) => run('INSERT OR IGNORE INTO cleanup VALUES (?)', file);
+  const cleanupDone = (file: string) => run('DELETE FROM cleanup WHERE file = ?', file);
+
   return {
     close: () => sql.close(),
     transaction,
@@ -167,6 +174,24 @@ export function openDb(path: string) {
     memories: (status: Memory['status']) =>
       all<Memory>('SELECT * FROM memories WHERE status = ? ORDER BY takenAt DESC, id DESC', status),
     setStatus: (id: number, status: Memory['status']) => run('UPDATE memories SET status = ? WHERE id = ?', status, id),
+    /** Marks memories as deleted and returns their files, already recorded for cleanup. */
+    deleteMemories: (ids: number[]) => transaction(() => {
+      const files: string[] = [];
+      for (const id of ids) {
+        const m = get<Memory>(`SELECT * FROM memories WHERE id = ? AND status != 'deleted'`, id);
+        if (!m) continue;
+        run(`UPDATE memories SET status = 'deleted', convertState = 'not_needed', convertError = NULL WHERE id = ?`, id);
+        run('DELETE FROM reviewItems WHERE memoryId = ? AND reviewId IN (SELECT id FROM reviews WHERE resolved = 0)', id);
+        files.push(mediaPath(m.mainFile));
+        if (m.overlayFile) files.push(`overlays/${m.overlayFile}`);
+        if (m.thumbFile) files.push(`thumbs/${m.thumbFile}`);
+      }
+      files.forEach(planCleanup);
+      // A group with a single version left is no longer a question.
+      run(`UPDATE reviews SET resolved = 1 WHERE resolved = 0
+           AND (SELECT COUNT(*) FROM reviewItems WHERE reviewId = reviews.id) < 2`);
+      return files;
+    }),
     /** An older identical copy gives its date and place to the memory that is kept. */
     keepOldest: (id: number, h: HistoryRow, gpsUncertain: number) =>
       run('UPDATE memories SET takenAt = ?, lat = ?, lon = ?, gpsUncertain = ? WHERE id = ? AND takenAt > ?',
@@ -207,22 +232,29 @@ export function openDb(path: string) {
 
     pendingConversions: () =>
       all<Memory>(`SELECT * FROM memories WHERE convertState = 'pending' ORDER BY status, takenAt DESC`),
-    /** Swaps the original for the converted version in a single operation. */
+    /** Swaps the original for the converted version in a single operation, unless the memory was deleted meanwhile. */
     conversionDone: (id: number, mainFile: string) => transaction(() => {
-      run('INSERT OR IGNORE INTO cleanup SELECT mainFile FROM memories WHERE id = ?', id);
+      const original = get<Memory>(`SELECT * FROM memories WHERE id = ? AND convertState = 'pending'`, id);
+      if (!original) return;
+      planCleanup(mediaPath(original.mainFile));
       run(`UPDATE memories SET mainFile = ?, convertState = 'done', convertError = NULL WHERE id = ?`, mainFile, id);
-      run('DELETE FROM cleanup WHERE file = ?', mainFile);
+      cleanupDone(mediaPath(mainFile));
     }),
-    planCleanup: (file: string) => run('INSERT OR IGNORE INTO cleanup VALUES (?)', file),
-    cleanupDone: (file: string) => run('DELETE FROM cleanup WHERE file = ?', file),
+    planCleanup,
+    cleanupDone,
     /** Never returns a file that a memory still uses. */
     filesToClean: () =>
-      all<{ file: string }>('SELECT file FROM cleanup WHERE file NOT IN (SELECT mainFile FROM memories)').map((r) => r.file),
+      all<{ file: string }>(`
+        SELECT file FROM cleanup WHERE file NOT IN (
+          SELECT 'media/' || mainFile FROM memories WHERE status != 'deleted'
+          UNION ALL SELECT 'overlays/' || overlayFile FROM memories WHERE status != 'deleted' AND overlayFile IS NOT NULL
+          UNION ALL SELECT 'thumbs/' || thumbFile FROM memories WHERE status != 'deleted' AND thumbFile IS NOT NULL
+        )`).map((r) => r.file),
 
     setting: (name: string) => get<{ value: string }>('SELECT value FROM settings WHERE name = ?', name)?.value ?? null,
     saveSetting: (name: string, value: string) => run('INSERT OR REPLACE INTO settings VALUES (?, ?)', name, value),
     conversionFailed: (id: number, error: string) =>
-      run(`UPDATE memories SET convertState = 'failed', convertError = ? WHERE id = ?`, error, id),
+      run(`UPDATE memories SET convertState = 'failed', convertError = ? WHERE id = ? AND convertState = 'pending'`, error, id),
     retryFailedConversions: () =>
       run(`UPDATE memories SET convertState = 'pending', convertError = NULL WHERE convertState = 'failed'`),
 

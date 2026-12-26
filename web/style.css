@@ -45,9 +45,34 @@ progress { width: 100%; height: .7rem; }
 .month { display: flex; align-items: end; gap: .6rem; padding-bottom: .5rem; }
 .month::first-letter { text-transform: uppercase; }
 .photos { display: flex; }
-.thumb { position: relative; padding: 0; border: 0; border-radius: 4px; overflow: hidden; flex: none; }
+.thumb { position: relative; border-radius: 4px; overflow: hidden; flex: none; background: var(--panel); }
+.thumb .open { display: block; width: 100%; height: 100%; padding: 0; border: 0; border-radius: 4px; overflow: hidden; }
+.pick, .on-thumb { position: absolute; top: 0; width: 44px; height: 44px; padding: 0; border: 0; background: none; opacity: 0; color: #fff; }
+.pick { left: 0; display: grid; place-items: center; }
+.on-thumb { right: 0; }
+.thumb:hover > :is(.pick, .on-thumb), .thumb > :is(.pick, .on-thumb):focus-visible, .on-thumb:has(+ :popover-open), .selecting .pick { opacity: 1; }
+@media (hover: none) { .pick, .on-thumb { opacity: 1; } }
+.pick span { min-width: 24px; height: 24px; padding: 0 5px; border: 2px solid #fff; border-radius: 99px; background: #0006; box-shadow: 0 0 3px #000a; font-size: .8rem; font-weight: 700; line-height: 20px; text-align: center; font-variant-numeric: tabular-nums; }
+.pick[aria-pressed=true] span { background: var(--accent); border-color: var(--accent); color: #1b1a12; }
+.pick:focus-visible, .on-thumb:focus-visible { outline-offset: -4px; }
+.thumb.selected::after { content: ''; position: absolute; inset: 0; border: 3px solid var(--accent); border-radius: 4px; pointer-events: none; }
+.more { font-size: 1.35rem; line-height: 1; font-weight: 700; }
+.on-thumb { background: radial-gradient(circle, #0009 13.5px, transparent 14.5px); }
+
+.selection { display: flex; align-items: center; gap: .75rem; padding: .35rem 1rem; background: var(--panel); border-bottom: 1px solid var(--line); }
+.selection > :last-child { margin-left: auto; }
+.selection .more { padding: .3rem .7rem; }
+.menu { position: fixed; inset: auto; margin: 0; padding: .35rem; background: var(--panel); color: inherit; border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 8px 24px #0009; }
+.menu button { display: block; width: 100%; height: 40px; border: 0; text-align: left; }
+.menu button:hover { background: var(--line); }
+.danger { color: #ff9b94; }
+.danger.solid { background: #c4332b; border-color: #c4332b; color: #fff; font-weight: 600; }
+.confirm { width: min(27rem, calc(100vw - 2rem)); padding: 1.25rem; background: var(--panel); color: inherit; border: 1px solid var(--line); border-radius: 12px; }
+.confirm::backdrop { background: #000a; }
+.row.end { justify-content: flex-end; }
 .thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .thumb:hover img { filter: brightness(1.12); }
+.thumb.selected img { filter: brightness(.6); }
 .thumb:focus-visible { outline-offset: -3px; }
 .duration { position: absolute; right: 5px; bottom: 5px; background: #000a; border-radius: 4px; padding: 0 .35rem; font-size: .8rem; font-variant-numeric: tabular-nums; }
 .years { flex: none; display: flex; flex-direction: column; justify-content: center; gap: .1rem; padding: 0 .4rem; overflow: auto; }
@@ -79,3 +104,5 @@ summary { cursor: pointer; }
 .card fieldset { border: 0; padding: 0; margin: 0 0 1rem; }
 .card legend { font-weight: 600; padding: 0; margin-bottom: .4rem; }
 .card + .alert { margin-top: 0; }
+.card:empty { display: none; }
+.card fieldset + fieldset { margin-top: 1.75rem; }

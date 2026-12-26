@@ -84,7 +84,9 @@ export async function importScan(scan: Scan, db: Db, library: Library, onProgres
     if (verdict.type !== 'doubtful') return;
     const others = verdict.with.map(resolve).filter((id) => id !== undefined);
     imported.set(item, await store(scan, item, matches.get(item)!, db, library, (id) => {
-      if (others.length) db.addReview(verdict.reason, [...others, id]);
+      // Nothing left to compare with if the user deleted the other versions.
+      const remaining = others.filter((other) => db.memory(other)?.status !== 'deleted');
+      if (remaining.length) db.addReview(verdict.reason, [...remaining, id]);
     }));
   });
 

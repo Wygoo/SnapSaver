@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { fullDate, get, plural, post, type PublicMemory, type Reason, type Review, type State } from './api.ts';
 import { Media } from './Media.tsx';
-import { PreferenceForm } from './Settings.tsx';
+import { PendingPreferences } from './Settings.tsx';
 
 const REASONS: Record<Reason, string> = {
   same_image: 'Même image, textes ou dessins différents',
@@ -42,9 +42,7 @@ export function Duplicates({ state, onChange }: { state: State; onChange: () => 
       <h1>Doublons</h1>
       {error && <p className="alert" role="alert">{error}</p>}
       {!review && <p>Aucun doublon à vérifier.</p>}
-      {state.preference === null && state.textVariants > 0 && (
-        <section className="card"><PreferenceForm state={state} onChange={onChange} /></section>
-      )}
+      <div className="card"><PendingPreferences state={state} onChange={onChange} /></div>
       {review && (
         <section>
           <p>{REASONS[review.reason]}. Encore {plural(reviews.length, 'groupe')} à vérifier.</p>

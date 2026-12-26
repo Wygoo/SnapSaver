@@ -23,9 +23,9 @@ function App() {
       setError((e as Error).message);
     }
   }, []);
-  const refreshMemories = useCallback(() => {
-    get<PublicMemory[]>('/api/memories').then(setMemories, (e: Error) => setError(e.message));
-  }, []);
+  const refreshMemories = useCallback(
+    () => get<PublicMemory[]>('/api/memories').then(setMemories, (e: Error) => setError(e.message)), []);
+  const refreshAll = useCallback(async () => { await Promise.all([refreshMemories(), refreshState()]); }, [refreshMemories, refreshState]);
 
   const importing = state?.import.running ?? false;
   const waiting = state?.conversion.pending ?? 0;
@@ -35,7 +35,7 @@ function App() {
     return () => clearInterval(timer);
   }, [importing, refreshState]);
   // The list changes at the end of an import or when a duplicate is settled.
-  useEffect(() => { if (!importing) refreshMemories(); }, [importing, state?.active, refreshMemories]);
+  useEffect(() => { if (!importing) void refreshMemories(); }, [importing, state?.active, refreshMemories]);
 
   if (!state || !memories) return <p className="center">{error || 'Chargement…'}</p>;
   const current = page ?? (state.active > 0 && !importing ? 'gallery' : 'import');
@@ -61,7 +61,7 @@ function App() {
         )}
       </header>
       {error && <p className="alert" role="alert">{error}</p>}
-      {current === 'gallery' && <Gallery memories={memories} onImport={() => setPage('import')} />}
+      {current === 'gallery' && <Gallery memories={memories} onImport={() => setPage('import')} onChange={refreshAll} />}
       {current === 'duplicates' && <Duplicates state={state} onChange={refreshState} />}
       {current === 'settings' && <Settings state={state} onChange={refreshState} onOpen={() => setPage('duplicates')} />}
       {current === 'import' && <Import state={state} onChange={refreshState} onDone={setPage} />}

@@ -4,12 +4,12 @@ import { basename, resolve } from 'node:path';
 import fastifyStatic from '@fastify/static';
 import Fastify, { type FastifyReply } from 'fastify';
 import { openDb, type Memory } from './db.ts';
-import { applyPreference, countTextVariants, isPreference, type Preference } from './preferences.ts';
+import { applyPreferences, countPending, isPreference, readPreferences } from './preferences.ts';
 import { classify } from './import/dedupe.ts';
 import { importScan, summarize, type ImportReport, type Progress } from './import/extract.ts';
 import { missingByDay } from './import/match.ts';
 import { listZips, scanZips } from './import/scan.ts';
-import { clearTemp, openLibrary } from './library.ts';
+import { clearTemp, openLibrary, removeFiles } from './library.ts';
 import { Converter } from './media/convert.ts';
 
 export interface Options { library: string; web?: string; defaultFolder: string; port: number; convert?: boolean; retryDelay?: number }
@@ -32,7 +32,7 @@ export async function createApp(options: Options) {
   const converter = new Converter(db, library, options.retryDelay);
   const state: ImportState = { running: false, progress: null, report: null, error: null };
   let importing: Promise<void> | null = null;
-  applyPreference(db); // in case the app was killed right after an import
+  applyPreferences(db); // in case the app was killed right after an import
 
   const app = Fastify({ bodyLimit: 1_000_000, forceCloseConnections: true });
 
@@ -69,13 +69,13 @@ export async function createApp(options: Options) {
   }
   const memoryOr404 = (id: string) => {
     const memory = db.memory(Number(id));
-    if (!memory) throw Object.assign(new Error('Memory introuvable'), { statusCode: 404 });
+    if (!memory || memory.status === 'deleted') throw Object.assign(new Error('Memory introuvable'), { statusCode: 404 });
     return memory;
   };
 
   app.get('/api/state', async () => ({
     defaultFolder: options.defaultFolder, library: library.root, import: state, ...db.counts(),
-    preference: db.setting('textVariants') as Preference | null, textVariants: countTextVariants(db),
+    preferences: readPreferences(db), pendingDuplicates: countPending(db),
   }));
   app.get<{ Querystring: { folder?: string } }>('/api/zips', async (request) =>
     (await selectedZips({ folder: request.query.folder })).map((zip) => basename(zip)));
@@ -104,7 +104,7 @@ export async function createApp(options: Options) {
         const scan = await scanZips(zips);
         try {
           state.report = await importScan(scan, db, library, (progress) => { state.progress = progress; });
-          applyPreference(db);
+          applyPreferences(db);
         } finally {
           scan.close();
         }
@@ -126,18 +126,26 @@ export async function createApp(options: Options) {
     if (memory.convertState === 'pending' && options.convert !== false) converter.prioritize(memory.id);
     return publicMemory(memory);
   });
+  app.post<{ Body: { ids?: unknown } }>('/api/memories/delete', async (request) => {
+    const ids = request.body?.ids;
+    if (!Array.isArray(ids) || !ids.length || !ids.every(Number.isSafeInteger)) throw new UserError('Aucun média à supprimer.');
+    const files = db.deleteMemories(ids);
+    converter.cancel(ids);
+    await removeFiles(files, db, library);
+    return { ok: true };
+  });
   app.post('/api/conversion/retry', async () => {
     db.retryFailedConversions();
     if (options.convert !== false) converter.start();
     return { ok: true };
   });
 
-  app.post<{ Body: { textVariants?: unknown } }>('/api/preferences', async (request) => {
-    const preference = request.body?.textVariants;
-    if (!isPreference(preference)) throw new UserError('Préférence inconnue.');
-    db.saveSetting('textVariants', preference);
+  app.post<{ Body: { name?: unknown; value?: unknown } }>('/api/preferences', async (request) => {
+    const { name, value } = request.body ?? {};
+    if (!isPreference(name, value)) throw new UserError('Préférence inconnue.');
+    db.saveSetting(name as string, value as string);
     // During an import, the preference is applied at the end.
-    return { settled: state.running ? 0 : applyPreference(db) };
+    return { settled: state.running ? 0 : applyPreferences(db) };
   });
 
   app.get('/api/duplicates', async () => db.openReviews().map((review) => ({

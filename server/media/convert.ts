@@ -2,8 +2,8 @@
 import { randomUUID } from 'node:crypto';
 import { open, rename, rm, stat } from 'node:fs/promises';
 import { join } from 'node:path';
-import type { Db, Memory } from '../db.ts';
-import type { Library } from '../library.ts';
+import { mediaPath, type Db, type Memory } from '../db.ts';
+import { removeFiles, type Library } from '../library.ts';
 import { probe, toH264 } from './ffmpeg.ts';
 
 const ATTEMPTS = 3;
@@ -43,6 +43,11 @@ export class Converter {
     this.start();
   }
 
+  /** Stops working on videos that were just deleted. */
+  cancel(ids: number[]) {
+    if (this.current && ids.includes(this.current.id)) this.current.abort.abort();
+  }
+
   async stop() {
     this.stopped = true;
     this.current?.abort.abort();
@@ -59,12 +64,8 @@ export class Converter {
   }
 
   /** Finishes removing files left by a crash or still open last time. */
-  private async clean() {
-    for (const file of this.db.filesToClean()) {
-      const removed = await rm(join(this.library.media, file), { force: true, maxRetries: 3, retryDelay: 200 })
-        .then(() => true, () => false);
-      if (removed) this.db.cleanupDone(file);
-    }
+  private clean() {
+    return removeFiles(this.db.filesToClean(), this.db, this.library);
   }
 
   private async work() {
@@ -131,7 +132,7 @@ export class Converter {
       // Make sure the video is really on the disk before letting go of the original.
       const handle = await open(temp, 'r+');
       await handle.sync().finally(() => handle.close());
-      this.db.planCleanup(mainFile);
+      this.db.planCleanup(mediaPath(mainFile));
       await rename(temp, join(this.library.media, mainFile));
       this.db.conversionDone(memory.id, mainFile);
       await this.clean();

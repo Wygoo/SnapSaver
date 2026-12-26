@@ -1,14 +1,16 @@
+import { rmSync } from 'node:fs';
+import { join } from 'node:path';
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { PublicMemory } from '../server/app.ts';
 import { jpg, main, over, overlay } from './fixtures.ts';
-import { api, importAll, list, zip, useApp } from './harness.ts';
+import { api, app, importAll, list, start, temp, useApp, zip } from './harness.ts';
 
 useApp();
 
 describe('preference with or without texts', () => {
   const day = (n: number) => `2024-01-0${n} 10:00:00`;
   const reviews = async () => (await api<unknown[]>('GET', '/api/duplicates')).body.length;
-  const choose = async (textVariants: string) => api<{ settled: number }>('POST', '/api/preferences', { textVariants });
+  const choose = async (textVariants: string) => api<{ settled: number }>('POST', '/api/preferences', { name: 'textVariants', value: textVariants });
   beforeEach(async () => {
     const [red, green] = await Promise.all([jpg('red'), jpg('green')]);
     await zip('a.zip', [
@@ -20,7 +22,9 @@ describe('preference with or without texts', () => {
 
   it('asks until something is chosen, then settles pending duplicates', async () => {
     await importAll();
-    expect((await api('GET', '/api/state')).body).toMatchObject({ preference: null, reviews: 2, textVariants: 1 });
+    expect((await api('GET', '/api/state')).body).toMatchObject({
+      preferences: { textVariants: null, differentTexts: null }, reviews: 2, pendingDuplicates: { textVariants: 1, differentTexts: 1 },
+    });
     expect((await choose('ask')).body.settled).toBe(0);
     expect((await choose('nonsense')).status).toBe(400);
     expect((await choose('with')).body.settled).toBe(1);
@@ -43,5 +47,48 @@ describe('preference with or without texts', () => {
     expect((await choose('with')).body.settled).toBe(0);
     expect(await reviews()).toBe(2);
     expect((await list()).every((m) => m.hasOverlay)).toBe(true);
+  });
+});
+
+describe('preference for different texts', () => {
+  const settle = (name: string, value: string) => api<{ settled: number }>('POST', '/api/preferences', { name, value });
+  const days = async () => (await list()).map((m) => m.date.slice(8, 10));
+  const versions = async (...numbers: number[]) => {
+    const red = await jpg('red');
+    const colors = ['blue', 'white', 'green', 'black'];
+    const parts = await Promise.all(numbers.map(async (n) => {
+      const time = `2024-01-0${n} 10:00:00`;
+      return [main(n, red, time), over(n, await overlay(colors[n - 1]!), time)];
+    }));
+    return parts.flat();
+  };
+
+  it('treats them as duplicates and applies each answer', async () => {
+    for (const [value, expected] of [['newest', ['02']], ['oldest', ['01']], ['both', ['02', '01']]] as const) {
+      await zip('a.zip', await versions(1, 2));
+      await importAll();
+      expect((await api('GET', '/api/state')).body).toMatchObject({ reviews: 1, pendingDuplicates: { textVariants: 0, differentTexts: 1 } });
+      expect((await settle('differentTexts', 'ask')).body.settled).toBe(0);
+      expect((await settle('differentTexts', value)).body.settled).toBe(1);
+      expect(await days()).toEqual(expected);
+      expect((await api('GET', '/api/duplicates')).body).toEqual([]);
+      await app.close();
+      rmSync(join(temp.dir, 'library'), { recursive: true });
+      await start();
+    }
+    expect((await settle('differentTexts', 'with')).status).toBe(400);
+    expect((await settle('toString', 'ask')).status).toBe(400);
+  });
+
+  it('combines with the other preference, and never brings back a discarded version', async () => {
+    await settle('textVariants', 'with');
+    await settle('differentTexts', 'newest');
+    await zip('a.zip', [...await versions(1, 2), main(3, await jpg('red'), '2024-01-03 10:00:00')]);
+    await importAll();
+    expect(await days()).toEqual(['02']);
+    await settle('differentTexts', 'both');
+    await zip('b.zip', await versions(4));
+    await importAll();
+    expect(await days()).toEqual(['04', '02']);
   });
 });

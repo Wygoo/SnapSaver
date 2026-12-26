@@ -1,9 +1,9 @@
 import type { PublicMemory } from '../server/app.ts';
 import type { Reason } from '../server/db.ts';
-import type { Preference } from '../server/preferences.ts';
+import type { PreferenceName, Preferences } from '../server/preferences.ts';
 import type { ImportReport, Progress, Summary } from '../server/import/extract.ts';
 
-export type { PublicMemory, Reason, ImportReport, Preference };
+export type { PublicMemory, Reason, ImportReport, PreferenceName, Preferences };
 export type Analysis = Summary & { ignored: string[] };
 export interface State {
   defaultFolder: string;
@@ -14,10 +14,9 @@ export interface State {
   merged: number;
   sources: number;
   reviews: number;
-  /** null until the user has chosen. */
-  preference: Preference | null;
-  /** Pending duplicates between a version with texts and one without. */
-  textVariants: number;
+  preferences: Preferences;
+  /** Groups to check that each preference could settle. */
+  pendingDuplicates: Record<PreferenceName, number>;
   conversion: Partial<Record<PublicMemory['conversion'], number>>;
 }
 export interface Review { id: number; reason: Reason; memories: PublicMemory[] }
