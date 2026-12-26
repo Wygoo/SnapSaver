@@ -8,5 +8,5 @@ export default defineConfig({
   root: 'web',
   plugins: [react()],
   build: { outDir: '../dist', emptyOutDir: true },
-  server: { host: '127.0.0.1', proxy: { '/api': proxy, '/fichiers': proxy } },
+  server: { host: '127.0.0.1', proxy: { '/api': proxy, '/files': proxy } },
 });

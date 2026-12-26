@@ -1,10 +1,12 @@
-// Toute la base de données est ici : un seul fichier SQLite, et tout le SQL du projet.
+// The whole database lives here: a single SQLite file, and all of the project's SQL.
 import { DatabaseSync } from 'node:sqlite';
 
 export type Kind = 'photo' | 'video';
-export type Decision = 'importee' | 'fusionnee';
+/** Why two memories may be duplicates. */
+export type Reason = 'same_image' | 'same_id' | 'same_time';
+export type Decision = 'imported' | 'merged';
 
-/** Un fichier vu dans un export (le « registre »). Taille et CRC viennent du sommaire du zip. */
+/** A file seen in an export (the "registry"). Size and CRC come from the zip directory. */
 export interface Source {
   date: string;
   uuid: string;
@@ -24,7 +26,7 @@ export interface Memory {
   lat: number | null;
   lon: number | null;
   gpsUncertain: number;
-  status: 'active' | 'ecartee';
+  status: 'active' | 'discarded';
   mainFile: string;
   mainSha: string;
   overlayFile: string | null;
@@ -34,7 +36,7 @@ export interface Memory {
   height: number;
   duration: number | null;
   hasAudio: number;
-  convertState: 'inutile' | 'attente' | 'faite' | 'echec';
+  convertState: 'not_needed' | 'pending' | 'done' | 'failed';
   convertError: string | null;
 }
 export type NewMemory = Omit<Memory, 'id' | 'status' | 'convertError'>;
@@ -49,7 +51,7 @@ CREATE TABLE IF NOT EXISTS memories (
   lat          REAL,
   lon          REAL,
   gpsUncertain INTEGER NOT NULL DEFAULT 0,
-  status       TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'ecartee')),
+  status       TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'discarded')),
   mainFile     TEXT NOT NULL,
   mainSha      TEXT NOT NULL,
   overlayFile  TEXT,
@@ -59,13 +61,13 @@ CREATE TABLE IF NOT EXISTS memories (
   height       INTEGER NOT NULL,
   duration     REAL,
   hasAudio     INTEGER NOT NULL DEFAULT 0,
-  convertState TEXT NOT NULL CHECK (convertState IN ('inutile', 'attente', 'faite', 'echec')),
+  convertState TEXT NOT NULL CHECK (convertState IN ('not_needed', 'pending', 'done', 'failed')),
   convertError TEXT
 );
 CREATE INDEX IF NOT EXISTS memories_date ON memories (status, takenAt);
 CREATE INDEX IF NOT EXISTS memories_conversion ON memories (convertState);
 
--- Le registre : chaque fichier déjà vu, pour ne jamais le retraiter.
+-- The registry: every file already seen, so that it is never processed again.
 CREATE TABLE IF NOT EXISTS sources (
   id          INTEGER PRIMARY KEY,
   memoryId    INTEGER NOT NULL REFERENCES memories (id),
@@ -79,10 +81,10 @@ CREATE TABLE IF NOT EXISTS sources (
   overlaySize INTEGER,
   overlayCrc  INTEGER
 );
-CREATE UNIQUE INDEX IF NOT EXISTS sources_identite ON sources
+CREATE UNIQUE INDEX IF NOT EXISTS sources_identity ON sources
   (date, uuid, mainSize, mainCrc, IFNULL(overlaySize, -1), IFNULL(overlayCrc, -1));
 
--- Les doublons douteux que l'utilisateur doit trancher.
+-- Doubtful duplicates the user has to settle.
 CREATE TABLE IF NOT EXISTS reviews (
   id       INTEGER PRIMARY KEY,
   reason   TEXT NOT NULL,
@@ -94,7 +96,7 @@ CREATE TABLE IF NOT EXISTS reviewItems (
   PRIMARY KEY (reviewId, memoryId)
 );
 
--- La liste officielle de Snapchat (memories_history.json), pour savoir ce qui manque.
+-- Snapchat's official list (memories_history.json), to know what is missing.
 CREATE TABLE IF NOT EXISTS history (
   takenAt TEXT NOT NULL,
   kind    TEXT NOT NULL,
@@ -109,7 +111,7 @@ CREATE TABLE IF NOT EXISTS settings (
   value TEXT NOT NULL
 );
 
--- Fichiers vidéo à effacer. Noté avant d'agir, pour finir le ménage même après une coupure.
+-- Video files to remove. Written down before acting, so that the cleanup survives a crash.
 CREATE TABLE IF NOT EXISTS cleanup (file TEXT PRIMARY KEY);`;
 
 export type Db = ReturnType<typeof openDb>;
@@ -158,20 +160,20 @@ export function openDb(path: string) {
         m.kind, m.takenAt, m.lat, m.lon, m.gpsUncertain, m.mainFile, m.mainSha, m.overlayFile, m.overlaySha,
         m.thumbFile, m.width, m.height, m.duration, m.hasAudio, m.convertState,
       );
-      addSource(source, Number(lastInsertRowid), 'importee');
+      addSource(source, Number(lastInsertRowid), 'imported');
       return Number(lastInsertRowid);
     },
     memory: (id: number) => get<Memory>('SELECT * FROM memories WHERE id = ?', id),
     memories: (status: Memory['status']) =>
       all<Memory>('SELECT * FROM memories WHERE status = ? ORDER BY takenAt DESC, id DESC', status),
     setStatus: (id: number, status: Memory['status']) => run('UPDATE memories SET status = ? WHERE id = ?', status, id),
-    /** Un doublon identique plus ancien donne sa date et son lieu à la memory conservée. */
+    /** An older identical copy gives its date and place to the memory that is kept. */
     keepOldest: (id: number, h: HistoryRow, gpsUncertain: number) =>
       run('UPDATE memories SET takenAt = ?, lat = ?, lon = ?, gpsUncertain = ? WHERE id = ? AND takenAt > ?',
         h.takenAt, h.lat, h.lon, gpsUncertain, id, h.takenAt),
 
-    /** Ajoute des memories à un même groupe à trancher, en rouvrant ou réunissant les groupes existants. */
-    addReview(reason: string, memoryIds: number[]) {
+    /** Puts memories in one group to settle, joining the open groups they already belong to. */
+    addReview(reason: Reason, memoryIds: number[]) {
       const marks = memoryIds.map(() => '?').join(', ');
       const open = all<{ id: number }>(
         `SELECT DISTINCT r.id FROM reviews r JOIN reviewItems i ON i.reviewId = r.id
@@ -184,7 +186,7 @@ export function openDb(path: string) {
       }
       for (const id of memoryIds) run('INSERT OR IGNORE INTO reviewItems VALUES (?, ?)', reviewId, id);
     },
-    openReviews: () => all<{ id: number; reason: string }>('SELECT id, reason FROM reviews WHERE resolved = 0 ORDER BY id'),
+    openReviews: () => all<{ id: number; reason: Reason }>('SELECT id, reason FROM reviews WHERE resolved = 0 ORDER BY id'),
     reviewMemories: (reviewId: number) =>
       all<Memory>(`SELECT m.* FROM memories m JOIN reviewItems i ON i.memoryId = m.id
                    WHERE i.reviewId = ? ORDER BY m.takenAt, m.id`, reviewId),
@@ -204,30 +206,30 @@ export function openDb(path: string) {
     history: () => all<HistoryRow>('SELECT takenAt, kind, lat, lon FROM history ORDER BY takenAt, rank'),
 
     pendingConversions: () =>
-      all<Memory>(`SELECT * FROM memories WHERE convertState = 'attente' ORDER BY status, takenAt DESC`),
-    /** Remplace l'original par la version convertie, en une seule opération. */
+      all<Memory>(`SELECT * FROM memories WHERE convertState = 'pending' ORDER BY status, takenAt DESC`),
+    /** Swaps the original for the converted version in a single operation. */
     conversionDone: (id: number, mainFile: string) => transaction(() => {
       run('INSERT OR IGNORE INTO cleanup SELECT mainFile FROM memories WHERE id = ?', id);
-      run(`UPDATE memories SET mainFile = ?, convertState = 'faite', convertError = NULL WHERE id = ?`, mainFile, id);
+      run(`UPDATE memories SET mainFile = ?, convertState = 'done', convertError = NULL WHERE id = ?`, mainFile, id);
       run('DELETE FROM cleanup WHERE file = ?', mainFile);
     }),
     planCleanup: (file: string) => run('INSERT OR IGNORE INTO cleanup VALUES (?)', file),
     cleanupDone: (file: string) => run('DELETE FROM cleanup WHERE file = ?', file),
-    /** Ne propose jamais un fichier encore utilisé par une memory. */
+    /** Never returns a file that a memory still uses. */
     filesToClean: () =>
       all<{ file: string }>('SELECT file FROM cleanup WHERE file NOT IN (SELECT mainFile FROM memories)').map((r) => r.file),
 
     setting: (name: string) => get<{ value: string }>('SELECT value FROM settings WHERE name = ?', name)?.value ?? null,
     saveSetting: (name: string, value: string) => run('INSERT OR REPLACE INTO settings VALUES (?, ?)', name, value),
     conversionFailed: (id: number, error: string) =>
-      run(`UPDATE memories SET convertState = 'echec', convertError = ? WHERE id = ?`, error, id),
+      run(`UPDATE memories SET convertState = 'failed', convertError = ? WHERE id = ?`, error, id),
     retryFailedConversions: () =>
-      run(`UPDATE memories SET convertState = 'attente', convertError = NULL WHERE convertState = 'echec'`),
+      run(`UPDATE memories SET convertState = 'pending', convertError = NULL WHERE convertState = 'failed'`),
 
     counts: () => ({
       active: get<{ n: number }>(`SELECT COUNT(*) n FROM memories WHERE status = 'active'`)!.n,
-      hidden: get<{ n: number }>(`SELECT COUNT(*) n FROM memories WHERE status = 'ecartee'`)!.n,
-      merged: get<{ n: number }>(`SELECT COUNT(*) n FROM sources WHERE decision = 'fusionnee'`)!.n,
+      hidden: get<{ n: number }>(`SELECT COUNT(*) n FROM memories WHERE status = 'discarded'`)!.n,
+      merged: get<{ n: number }>(`SELECT COUNT(*) n FROM sources WHERE decision = 'merged'`)!.n,
       sources: get<{ n: number }>('SELECT COUNT(*) n FROM sources')!.n,
       reviews: get<{ n: number }>('SELECT COUNT(*) n FROM reviews WHERE resolved = 0')!.n,
       conversion: Object.fromEntries(

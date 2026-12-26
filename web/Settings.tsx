@@ -4,23 +4,23 @@ import { plural, post, type Preference, type State } from './api.ts';
 interface Props { state: State; onChange: () => Promise<void> }
 
 const CHOICES: { value: Preference; label: string }[] = [
-  { value: 'avec', label: 'Toujours garder la version avec textes et dessins' },
-  { value: 'sans', label: 'Toujours garder la version sans textes ni dessins' },
-  { value: 'demander', label: 'Me laisser choisir à chaque fois' },
+  { value: 'with', label: 'Toujours garder la version avec textes et dessins' },
+  { value: 'without', label: 'Toujours garder la version sans textes ni dessins' },
+  { value: 'ask', label: 'Me laisser choisir à chaque fois' },
 ];
 
 export function PreferenceForm({ state, onChange }: Props) {
-  const [choice, setChoice] = useState<Preference>(state.preference ?? 'demander');
+  const [choice, setChoice] = useState<Preference>(state.preference ?? 'ask');
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
-  const automatic = choice !== 'demander';
+  const automatic = choice !== 'ask';
 
   async function save() {
     setMessage('');
     setError('');
     try {
-      const { regles } = await post<{ regles: number }>('/api/preferences', { doublonsTexte: choice });
-      setMessage(regles > 0 ? `Enregistré. ${plural(regles, 'doublon réglé', 'doublons réglés')}.` : 'Enregistré.');
+      const { settled } = await post<{ settled: number }>('/api/preferences', { textVariants: choice });
+      setMessage(settled > 0 ? `Enregistré. ${plural(settled, 'doublon réglé', 'doublons réglés')}.` : 'Enregistré.');
       await onChange();
     } catch (e) {
       setError((e as Error).message);
@@ -31,12 +31,12 @@ export function PreferenceForm({ state, onChange }: Props) {
       <legend>Quand une même photo existe avec et sans textes ou dessins</legend>
       {CHOICES.map(({ value, label }) => (
         <label key={value} className="check">
-          <input type="radio" name="doublonsTexte" checked={choice === value} onChange={() => { setChoice(value); setMessage(''); }} /> {label}
+          <input type="radio" name="textVariants" checked={choice === value} onChange={() => { setChoice(value); setMessage(''); }} /> {label}
         </label>
       ))}
       {automatic && (
         <p className="muted">
-          {state.doublonsTexte > 0 && `S’applique aussi tout de suite à ${plural(state.doublonsTexte, 'doublon')} en attente. `}
+          {state.textVariants > 0 && `S’applique aussi tout de suite à ${plural(state.textVariants, 'doublon')} en attente. `}
           Les versions écartées ne sont pas effacées : tu peux les restaurer.
         </p>
       )}

@@ -18,7 +18,7 @@ export function Viewer({ memories, index, onMove, onClose }: Props) {
     const onKey = (event: KeyboardEvent) => {
       const step = event.key === 'ArrowRight' ? 1 : event.key === 'ArrowLeft' ? -1 : 0;
       if (!step || !memories[index + step]) return;
-      event.preventDefault(); // sinon la flèche avance aussi dans la vidéo
+      event.preventDefault(); // otherwise the arrow also seeks in the video
       onMove(index + step);
     };
     window.addEventListener('keydown', onKey, true);
@@ -32,12 +32,12 @@ export function Viewer({ memories, index, onMove, onClose }: Props) {
           <strong>{fullDate(memory.date)}</strong>
           {memory.lat !== null && memory.lon !== null && (
             <a href={`https://www.openstreetmap.org/?mlat=${memory.lat}&mlon=${memory.lon}#map=15/${memory.lat}/${memory.lon}`}
-              target="_blank" rel="noreferrer">Voir le lieu sur une carte{memory.lieuIncertain && ' (incertain)'}</a>
+              target="_blank" rel="noreferrer">Voir le lieu sur une carte{memory.uncertainPlace && ' (incertain)'}</a>
           )}
-          {memory.type === 'video' && !memory.son && <span className="muted">Vidéo sans son</span>}
+          {memory.type === 'video' && !memory.hasAudio && <span className="muted">Vidéo sans son</span>}
         </div>
         <div className="row">
-          {memory.calque && <button onClick={() => setOverlay(!overlay)}>{overlay ? 'Masquer textes et dessins' : 'Afficher textes et dessins'}</button>}
+          {memory.hasOverlay && <button onClick={() => setOverlay(!overlay)}>{overlay ? 'Masquer textes et dessins' : 'Afficher textes et dessins'}</button>}
           <button onClick={onClose}>Fermer</button>
         </div>
       </div>

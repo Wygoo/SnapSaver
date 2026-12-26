@@ -2,7 +2,7 @@ node_modules/
 dist/
 *.log
 .env
-# Jamais de données personnelles dans le dépôt
+# Never any personal data in the repository
 bibliotheque/
 *.zip
 *.db

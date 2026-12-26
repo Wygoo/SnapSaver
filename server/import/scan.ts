@@ -1,4 +1,4 @@
-// Lit le sommaire de tous les zips, sans rien décompresser, et regroupe chaque média avec son calque.
+// Reads the directory of every zip, without extracting anything, and pairs each media with its overlay.
 import { readdir } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 import type { Readable } from 'node:stream';
@@ -9,9 +9,9 @@ export interface ZipPart { zip: string; entry: yauzl.Entry }
 export interface ScannedMemory extends Source { main: ZipPart; overlay: ZipPart | null }
 export interface Scan {
   memories: ScannedMemory[];
-  /** Une liste par export : deux exports peuvent contenir les mêmes lignes. */
+  /** One list per export: two exports may contain the same rows. */
   histories: HistoryRow[][];
-  /** Fichiers du dossier memories/ que l'app ne sait pas relier. */
+  /** Files of the memories/ folder that the app cannot pair. */
   unknown: string[];
   open(part: ZipPart): Promise<Readable>;
   close(): void;
@@ -25,10 +25,10 @@ export async function listZips(folder: string) {
   return names.filter((n) => n.toLowerCase().endsWith('.zip')).sort().map((n) => join(folder, n));
 }
 
-/** « mydata~123-4.zip » et « mydata~123.zip » viennent du même export. */
+/** "mydata~123-4.zip" and "mydata~123.zip" come from the same export. */
 const exportName = (zip: string) => basename(zip).replace(/(?:-\d+)?\.zip$/i, '');
 
-/** L'heure DOS du zip, arrondie à 2 s. Snapchat l'écrit en UTC : on ne passe donc pas par le fuseau du PC. */
+/** The zip DOS time, rounded to 2 s. Snapchat writes it in UTC, so the PC time zone is never involved. */
 export function dosTime(date: number, time: number) {
   const two = (n: number) => String(n).padStart(2, '0');
   return `${(date >> 9) + 1980}-${two((date >> 5) & 15)}-${two(date & 31)}T` +

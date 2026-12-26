@@ -11,10 +11,10 @@ try {
   await checkFfmpeg();
   const { app } = await createApp({
     port,
-    library: process.env.BIBLIOTHEQUE ?? resolve(folder, 'bibliotheque'),
+    library: process.env.LIBRARY ?? resolve(folder, 'bibliotheque'),
     defaultFolder: folder,
     web: resolve(project, 'dist'),
-    convert: process.env.CONVERSION !== 'non',
+    convert: process.env.CONVERT !== 'no',
   });
   await app.listen({ host: '127.0.0.1', port });
   console.log(`\n  Galerie prête : http://127.0.0.1:${port}\n  Ctrl+C pour arrêter.\n`);

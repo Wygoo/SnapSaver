@@ -2,16 +2,16 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { PreferenceForm } from './Settings.tsx';
 import { get, gigabytes, plural, post, shortDate, type Analysis, type State } from './api.ts';
 
-interface Props { state: State; onChange: () => Promise<void>; onDone: (page: 'galerie' | 'doublons') => void }
+interface Props { state: State; onChange: () => Promise<void>; onDone: (page: 'gallery' | 'duplicates') => void }
 
 export function Import({ state, onChange, onDone }: Props) {
-  const [folder, setFolder] = useState(state.dossierParDefaut);
+  const [folder, setFolder] = useState(state.defaultFolder);
   const [zips, setZips] = useState<string[] | null>(null);
   const [chosen, setChosen] = useState<Set<string>>(new Set());
   const [analysis, setAnalysis] = useState<Analysis | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const { enCours, progres, rapport, erreur } = state.import;
+  const { running, progress, report, error: importError } = state.import;
 
   async function attempt(action: () => Promise<void>) {
     setBusy(true);
@@ -29,7 +29,7 @@ export function Import({ state, onChange, onDone }: Props) {
     void attempt(async () => {
       setAnalysis(null);
       setZips(null);
-      const found = await get<string[]>(`/api/zips?dossier=${encodeURIComponent(folder)}`);
+      const found = await get<string[]>(`/api/zips?folder=${encodeURIComponent(folder)}`);
       setZips(found);
       setChosen(new Set(found));
     });
@@ -40,20 +40,20 @@ export function Import({ state, onChange, onDone }: Props) {
     setChosen(next);
     setAnalysis(null);
   };
-  const body = { dossier: folder, zips: [...chosen] };
+  const body = { folder, zips: [...chosen] };
 
-  if (enCours) {
+  if (running) {
     return (
       <main className="page">
         <h1>Import en cours</h1>
-        <progress max={progres?.total || 1} value={progres?.fait ?? 0} aria-label="Avancement de l’import" />
-        <p>{progres ? `${progres.fait.toLocaleString('fr-FR')} sur ${plural(progres.total, 'memory', 'memories')}` : 'Lecture des zips…'}</p>
+        <progress max={progress?.total || 1} value={progress?.done ?? 0} aria-label="Avancement de l’import" />
+        <p>{progress ? `${progress.done.toLocaleString('fr-FR')} sur ${plural(progress.total, 'memory', 'memories')}` : 'Lecture des zips…'}</p>
         <p className="muted">Si tu fermes l’application, relance simplement l’import : il reprendra où il en était.</p>
       </main>
     );
   }
 
-  const todo = analysis ? analysis.nouvelles + analysis.aVerifier + analysis.identiques : 0;
+  const todo = analysis ? analysis.added + analysis.toReview + analysis.identical : 0;
   return (
     <main className="page">
       <h1>Importer des memories</h1>
@@ -74,64 +74,64 @@ export function Import({ state, onChange, onDone }: Props) {
               <input type="checkbox" checked={chosen.has(zip)} onChange={() => toggle(zip)} /> {zip}
             </label>
           ))}
-          <button disabled={busy || !chosen.size} onClick={() => attempt(async () => setAnalysis(await post<Analysis>('/api/analyse', body)))}>
+          <button disabled={busy || !chosen.size} onClick={() => attempt(async () => setAnalysis(await post<Analysis>('/api/analyze', body)))}>
             {busy ? 'Lecture…' : 'Analyser'}
           </button>
         </fieldset>
       )}
-      {(error || erreur) && <p className="alert" role="alert">{error || erreur}</p>}
+      {(error || importError) && <p className="alert" role="alert">{error || importError}</p>}
 
       {analysis && (
         <section className="card">
-          <h2>{plural(analysis.nouvelles, 'nouvelle memory', 'nouvelles memories')}</h2>
+          <h2>{plural(analysis.added, 'nouvelle memory', 'nouvelles memories')}</h2>
           <ul>
-            <li>{plural(analysis.connues, 'déjà importée')}</li>
-            <li>{plural(analysis.identiques, 'copie identique', 'copies identiques')}, à fusionner</li>
-            <li>{plural(analysis.aVerifier, 'doublon possible', 'doublons possibles')}, à vérifier ensuite</li>
+            <li>{plural(analysis.known, 'déjà importée')}</li>
+            <li>{plural(analysis.identical, 'copie identique', 'copies identiques')}, à fusionner</li>
+            <li>{plural(analysis.toReview, 'doublon possible', 'doublons possibles')}, à vérifier ensuite</li>
           </ul>
-          {analysis.aVerifier > 0 && state.preference === null && <PreferenceForm state={state} onChange={onChange} />}
+          {analysis.toReview > 0 && state.preference === null && <PreferenceForm state={state} onChange={onChange} />}
           {todo > 0
             ? <button className="primary" disabled={busy} onClick={() => attempt(async () => { await post('/api/import', body); setAnalysis(null); await onChange(); })}>
-                Importer ({gigabytes(analysis.octets)})
+                Importer ({gigabytes(analysis.bytes)})
               </button>
             : <p>Tout est déjà dans ta galerie.</p>}
         </section>
       )}
 
-      {rapport && !analysis && (
+      {report && !analysis && (
         <section className="card">
           <h2>Import terminé</h2>
           <ul>
-            <li>{plural(rapport.nouvelles + rapport.aVerifier, 'memory lue', 'memories lues')} dans les zips, en plus de {plural(rapport.connues, 'déjà connue')}</li>
-            <li>{plural(rapport.identiques, 'copie identique', 'copies identiques')} fusionnées</li>
+            <li>{plural(report.added + report.toReview, 'memory lue', 'memories lues')} dans les zips, en plus de {plural(report.known, 'déjà connue')}</li>
+            <li>{plural(report.identical, 'copie identique', 'copies identiques')} fusionnées</li>
           </ul>
-          {rapport.erreurs.length > 0 && (
+          {report.errors.length > 0 && (
             <details>
-              <summary>{plural(rapport.erreurs.length, 'fichier en erreur', 'fichiers en erreur')}</summary>
-              <ul>{rapport.erreurs.map((e) => <li key={e.fichier}><code>{e.fichier}</code> : {e.message}</li>)}</ul>
+              <summary>{plural(report.errors.length, 'fichier en erreur', 'fichiers en erreur')}</summary>
+              <ul>{report.errors.map((e) => <li key={e.file}><code>{e.file}</code> : {e.message}</li>)}</ul>
             </details>
           )}
           <div className="row">
-            <button className="primary" onClick={() => onDone('galerie')}>Voir la galerie</button>
-            {state.reviews > 0 && <button onClick={() => onDone('doublons')}>Vérifier {plural(state.reviews, 'doublon')}</button>}
+            <button className="primary" onClick={() => onDone('gallery')}>Voir la galerie</button>
+            {state.reviews > 0 && <button onClick={() => onDone('duplicates')}>Vérifier {plural(state.reviews, 'doublon')}</button>}
           </div>
         </section>
       )}
       <Missing key={state.sources} />
-      {(state.conversion.echec ?? 0) > 0 && (
+      {(state.conversion.failed ?? 0) > 0 && (
         <p className="alert">
-          {plural(state.conversion.echec!, 'vidéo n’a pas pu être convertie', 'vidéos n’ont pas pu être converties')}. Les originaux sont conservés.{' '}
-          <button onClick={() => attempt(async () => { await post('/api/conversion/reessayer'); await onChange(); })}>Réessayer</button>
+          {plural(state.conversion.failed!, 'vidéo n’a pas pu être convertie', 'vidéos n’ont pas pu être converties')}. Les originaux sont conservés.{' '}
+          <button onClick={() => attempt(async () => { await post('/api/conversion/retry'); await onChange(); })}>Réessayer</button>
         </p>
       )}
-      <p className="muted">Ta bibliothèque : <code>{state.bibliotheque}</code></p>
+      <p className="muted">Ta bibliothèque : <code>{state.library}</code></p>
     </main>
   );
 }
 
 function Missing() {
   const [days, setDays] = useState<{ day: string; count: number }[]>([]);
-  useEffect(() => { get<typeof days>('/api/manquantes').then(setDays, () => {}); }, []);
+  useEffect(() => { get<typeof days>('/api/missing').then(setDays, () => {}); }, []);
   if (!days.length) return null;
   const total = days.reduce((sum, d) => sum + d.count, 0);
   return (

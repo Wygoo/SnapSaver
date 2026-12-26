@@ -3,7 +3,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { clock, fullDate, monthLabel, plural, type PublicMemory } from './api.ts';
 import { Viewer } from './Viewer.tsx';
 
-type Row = { type: 'mois'; label: string; count: number } | { type: 'photos'; start: number; items: PublicMemory[] };
+type Row = { type: 'month'; label: string; count: number } | { type: 'photos'; start: number; items: PublicMemory[] };
 const GAP = 4;
 const MIN_WIDTH = 150;
 const HEADER = 60;
@@ -35,7 +35,7 @@ export function Gallery({ memories, onImport }: { memories: PublicMemory[]; onIm
       while (end < memories.length && monthLabel(memories[end]!.date) === label) end++;
       const year = new Date(memories[i]!.date).getFullYear();
       if (years.at(-1)?.year !== year) years.push({ year, row: rows.length });
-      rows.push({ type: 'mois', label, count: end - i });
+      rows.push({ type: 'month', label, count: end - i });
       for (; i < end; i += columns) rows.push({ type: 'photos', start: i, items: memories.slice(i, Math.min(i + columns, end)) });
       i = end;
     }
@@ -45,7 +45,7 @@ export function Gallery({ memories, onImport }: { memories: PublicMemory[]; onIm
   const virtual = useVirtualizer({
     count: rows.length,
     getScrollElement: () => scroller.current,
-    estimateSize: (i) => (rows[i]!.type === 'mois' ? HEADER : rowHeight),
+    estimateSize: (i) => (rows[i]!.type === 'month' ? HEADER : rowHeight),
     overscan: 3,
   });
   useEffect(() => { virtual.measure(); }, [virtual, rowHeight, rows]);
@@ -66,7 +66,7 @@ export function Gallery({ memories, onImport }: { memories: PublicMemory[]; onIm
           {width > 0 && visible.map((item) => {
             const row = rows[item.index]!;
             const style = { transform: `translateY(${item.start}px)`, height: item.size };
-            if (row.type === 'mois') {
+            if (row.type === 'month') {
               return <h2 key={item.key} className="line month" style={style}>{row.label} <small>{plural(row.count, 'memory', 'memories')}</small></h2>;
             }
             return (
@@ -74,8 +74,8 @@ export function Gallery({ memories, onImport }: { memories: PublicMemory[]; onIm
                 {row.items.map((m, i) => (
                   <button key={m.id} className="thumb" style={{ width: cell, height: item.size - GAP }}
                     aria-label={`${m.type === 'video' ? 'Vidéo' : 'Photo'} du ${fullDate(m.date)}`} onClick={() => setOpened(row.start + i)}>
-                    <img src={`/fichiers/miniature/${m.id}`} alt="" decoding="async" />
-                    {m.duree !== null && <span className="duration">{clock(m.duree)}</span>}
+                    <img src={`/files/thumb/${m.id}`} alt="" decoding="async" />
+                    {m.duration !== null && <span className="duration">{clock(m.duration)}</span>}
                   </button>
                 ))}
               </div>

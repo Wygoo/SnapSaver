@@ -7,7 +7,7 @@ import { Import } from './Import.tsx';
 import { Settings } from './Settings.tsx';
 import './style.css';
 
-type Page = 'galerie' | 'doublons' | 'import' | 'parametres';
+type Page = 'gallery' | 'duplicates' | 'import' | 'settings';
 
 function App() {
   const [state, setState] = useState<State | null>(null);
@@ -17,7 +17,7 @@ function App() {
 
   const refreshState = useCallback(async () => {
     try {
-      setState(await get<State>('/api/etat'));
+      setState(await get<State>('/api/state'));
       setError('');
     } catch (e) {
       setError((e as Error).message);
@@ -27,18 +27,18 @@ function App() {
     get<PublicMemory[]>('/api/memories').then(setMemories, (e: Error) => setError(e.message));
   }, []);
 
-  const importing = state?.import.enCours ?? false;
-  const waiting = state?.conversion.attente ?? 0;
+  const importing = state?.import.running ?? false;
+  const waiting = state?.conversion.pending ?? 0;
   useEffect(() => { void refreshState(); }, [refreshState]);
   useEffect(() => {
     const timer = setInterval(refreshState, importing ? 700 : 4000);
     return () => clearInterval(timer);
   }, [importing, refreshState]);
-  // La liste change à la fin d'un import ou quand un doublon est tranché.
+  // The list changes at the end of an import or when a duplicate is settled.
   useEffect(() => { if (!importing) refreshMemories(); }, [importing, state?.active, refreshMemories]);
 
   if (!state || !memories) return <p className="center">{error || 'Chargement…'}</p>;
-  const current = page ?? (state.active > 0 && !importing ? 'galerie' : 'import');
+  const current = page ?? (state.active > 0 && !importing ? 'gallery' : 'import');
   const tab = (id: Page, label: string, badge = 0) => (
     <button className="tab" aria-current={current === id ? 'page' : undefined} onClick={() => setPage(id)}>
       {label}{badge > 0 && <span className="badge">{number(badge)}</span>}
@@ -49,10 +49,10 @@ function App() {
     <>
       <header>
         <nav aria-label="Pages">
-          {tab('galerie', 'Galerie')}
-          {state.reviews > 0 && tab('doublons', 'Doublons', state.reviews)}
+          {tab('gallery', 'Galerie')}
+          {state.reviews > 0 && tab('duplicates', 'Doublons', state.reviews)}
           {tab('import', 'Importer')}
-          {tab('parametres', 'Paramètres')}
+          {tab('settings', 'Paramètres')}
         </nav>
         {waiting > 0 && (
           <span className="status" title="La galerie reste utilisable pendant ce temps">
@@ -61,9 +61,9 @@ function App() {
         )}
       </header>
       {error && <p className="alert" role="alert">{error}</p>}
-      {current === 'galerie' && <Gallery memories={memories} onImport={() => setPage('import')} />}
-      {current === 'doublons' && <Duplicates state={state} onChange={refreshState} />}
-      {current === 'parametres' && <Settings state={state} onChange={refreshState} onOpen={() => setPage('doublons')} />}
+      {current === 'gallery' && <Gallery memories={memories} onImport={() => setPage('import')} />}
+      {current === 'duplicates' && <Duplicates state={state} onChange={refreshState} />}
+      {current === 'settings' && <Settings state={state} onChange={refreshState} onOpen={() => setPage('duplicates')} />}
       {current === 'import' && <Import state={state} onChange={refreshState} onDone={setPage} />}
     </>
   );

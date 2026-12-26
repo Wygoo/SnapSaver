@@ -1,4 +1,4 @@
-// Convertit en arrière-plan les vidéos HEVC en H.264, une à la fois.
+// Converts HEVC videos to H.264 in the background, one at a time.
 import { randomUUID } from 'node:crypto';
 import { open, rename, rm, stat } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -8,7 +8,7 @@ import { probe, toH264 } from './ffmpeg.ts';
 
 const ATTEMPTS = 3;
 const STALL_CHECK = 10_000;
-/** Contrôles de suite sans progrès avant d'abandonner, soit 3 minutes. Le temps de veille du PC ne compte pas. */
+/** Checks in a row without progress before giving up, i.e. 3 minutes. Time spent asleep does not count. */
 const STALL_LIMIT = 18;
 
 export class Converter {
@@ -36,7 +36,7 @@ export class Converter {
     this.loop ??= this.work().finally(() => { this.loop = null; });
   }
 
-  /** La vidéo que l'utilisateur vient d'ouvrir passe devant, quitte à recommencer l'autre plus tard. */
+  /** The video the user just opened goes first, even if the other one has to start over later. */
   prioritize(id: number) {
     if (this.current?.id !== id && !this.urgent.includes(id)) this.urgent.unshift(id);
     if (this.current && this.current.id !== id && !this.current.urgent) this.current.abort.abort();
@@ -52,16 +52,16 @@ export class Converter {
   private next(): { memory: Memory; urgent: boolean } | null {
     while (this.urgent.length) {
       const memory = this.db.memory(this.urgent.shift()!);
-      if (memory?.convertState === 'attente') return { memory, urgent: true };
+      if (memory?.convertState === 'pending') return { memory, urgent: true };
     }
     const memory = this.db.pendingConversions()[0];
     return memory ? { memory, urgent: false } : null;
   }
 
-  /** Finit d'effacer les fichiers laissés par une coupure ou encore ouverts la dernière fois. */
+  /** Finishes removing files left by a crash or still open last time. */
   private async clean() {
     for (const file of this.db.filesToClean()) {
-      const removed = await rm(join(this.library.medias, file), { force: true, maxRetries: 3, retryDelay: 200 })
+      const removed = await rm(join(this.library.media, file), { force: true, maxRetries: 3, retryDelay: 200 })
         .then(() => true, () => false);
       if (removed) this.db.cleanupDone(file);
     }
@@ -75,7 +75,7 @@ export class Converter {
       try {
         await this.convert(job.memory, abort.signal);
       } catch (error) {
-        // Interrompue par l'app (fermeture, vidéo prioritaire) : elle reste en attente, tout simplement.
+        // Interrupted by the app (closing, urgent video): it simply stays pending.
         if (!abort.signal.aborted) await this.failed(job.memory.id, error as Error);
       } finally {
         this.current = null;
@@ -83,7 +83,7 @@ export class Converter {
     }
   }
 
-  /** Un réveil du PC peut faire échouer une conversion : on réessaie avant de la déclarer en échec. */
+  /** Waking up the PC can break a conversion: retry before declaring it failed. */
   private async failed(id: number, error: Error) {
     const count = (this.failures.get(id) ?? 0) + 1;
     this.failures.set(id, count);
@@ -93,7 +93,7 @@ export class Converter {
     } else if (!this.stopped) await new Promise((done) => setTimeout(done, this.retryDelay));
   }
 
-  /** Lance FFmpeg et l'arrête s'il ne progresse plus du tout, par exemple après une veille. */
+  /** Runs FFmpeg and stops it when it makes no progress at all, for example after a sleep. */
   private async encode(input: string, output: string, signal: AbortSignal) {
     const stalled = new AbortController();
     let size = -1;
@@ -114,7 +114,7 @@ export class Converter {
   }
 
   private async convert(memory: Memory, signal: AbortSignal) {
-    const input = join(this.library.medias, memory.mainFile);
+    const input = join(this.library.media, memory.mainFile);
     const temp = join(this.library.temp, `${randomUUID()}.mp4`);
     try {
       const before = await probe(input);
@@ -128,11 +128,11 @@ export class Converter {
         throw new Error('La vidéo convertie n’a pas les bonnes dimensions');
       }
       const mainFile = `${randomUUID()}.mp4`;
-      // S'assurer que la vidéo est vraiment écrite sur le disque avant de se séparer de l'original.
+      // Make sure the video is really on the disk before letting go of the original.
       const handle = await open(temp, 'r+');
       await handle.sync().finally(() => handle.close());
       this.db.planCleanup(mainFile);
-      await rename(temp, join(this.library.medias, mainFile));
+      await rename(temp, join(this.library.media, mainFile));
       this.db.conversionDone(memory.id, mainFile);
       await this.clean();
     } finally {

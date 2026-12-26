@@ -1,4 +1,4 @@
-// Appels à FFmpeg. Les chemins sont configurables pour pouvoir l'embarquer plus tard dans le .exe.
+// FFmpeg calls. Paths are configurable so that it can be bundled in the .exe later.
 import { spawn } from 'node:child_process';
 import { constants, setPriority } from 'node:os';
 
@@ -11,7 +11,7 @@ function exec(command: string, args: string[], options: { signal?: AbortSignal; 
     if (options.low && child.pid) {
       try {
         setPriority(child.pid, constants.priority.PRIORITY_BELOW_NORMAL);
-      } catch { /* le processus est peut-être déjà terminé */ }
+      } catch { /* the process may already be over */ }
     }
     const out: Buffer[] = [];
     let errors = '';
@@ -19,7 +19,7 @@ function exec(command: string, args: string[], options: { signal?: AbortSignal; 
     child.stdout.on('data', (chunk: Buffer) => out.push(chunk));
     child.stderr.on('data', (chunk: Buffer) => { errors = (errors + chunk).slice(-2000); });
     child.on('error', (error) => { failure = error; if (!child.pid) reject(error); });
-    // « close » et non « exit » : sous Windows, les fichiers ne sont libérés qu'à ce moment-là.
+    // "close" rather than "exit": on Windows, files are only released at that point.
     child.on('close', (code) => {
       if (failure) reject(failure);
       else if (code === 0) resolve(Buffer.concat(out));
@@ -51,7 +51,7 @@ export async function probe(file: string): Promise<VideoInfo> {
   };
 }
 
-/** Première image de la vidéo, déjà dans le bon sens. */
+/** First frame of the video, already upright. */
 export const firstFrame = (file: string) =>
   exec(FFMPEG, ['-v', 'error', '-i', file, '-frames:v', '1', '-f', 'image2pipe', '-c:v', 'png', '-']);
 

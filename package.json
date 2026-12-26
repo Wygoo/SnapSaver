@@ -1,5 +1,5 @@
 {
-  "name": "galerie-memories",
+  "name": "memories-gallery",
   "version": "0.1.0",
   "private": true,
   "type": "module",
@@ -9,7 +9,7 @@
   "scripts": {
     "start": "vite build --logLevel warn && node --disable-warning=ExperimentalWarning server/index.ts",
     "dev": "vite",
-    "serveur": "node --disable-warning=ExperimentalWarning --watch server/index.ts",
+    "server": "node --disable-warning=ExperimentalWarning --watch server/index.ts",
     "types": "tsc --noEmit",
     "test": "vitest run"
   },

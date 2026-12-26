@@ -1,32 +1,33 @@
 import type { PublicMemory } from '../server/app.ts';
-import type { Preference } from '../server/doublons.ts';
+import type { Reason } from '../server/db.ts';
+import type { Preference } from '../server/preferences.ts';
 import type { ImportReport, Progress, Summary } from '../server/import/extract.ts';
 
-export type { PublicMemory, ImportReport, Preference };
-export type Analysis = Summary & { ignores: string[] };
+export type { PublicMemory, Reason, ImportReport, Preference };
+export type Analysis = Summary & { ignored: string[] };
 export interface State {
-  dossierParDefaut: string;
-  bibliotheque: string;
-  import: { enCours: boolean; progres: Progress | null; rapport: ImportReport | null; erreur: string | null };
+  defaultFolder: string;
+  library: string;
+  import: { running: boolean; progress: Progress | null; report: ImportReport | null; error: string | null };
   active: number;
   hidden: number;
   merged: number;
   sources: number;
   reviews: number;
-  /** null tant que l'utilisateur n'a pas choisi. */
+  /** null until the user has chosen. */
   preference: Preference | null;
-  /** Doublons en attente qui opposent une version avec textes et une sans. */
-  doublonsTexte: number;
+  /** Pending duplicates between a version with texts and one without. */
+  textVariants: number;
   conversion: Partial<Record<PublicMemory['conversion'], number>>;
 }
-export interface Review { id: number; raison: string; memories: PublicMemory[] }
+export interface Review { id: number; reason: Reason; memories: PublicMemory[] }
 
 async function call<T>(url: string, init?: RequestInit): Promise<T> {
   const response = await fetch(url, init).catch(() => {
     throw new Error('L’application ne répond plus. Relance-la depuis le terminal.');
   });
   const body = await response.json();
-  if (!response.ok) throw new Error(body.erreur ?? 'Erreur inattendue');
+  if (!response.ok) throw new Error(body.error ?? 'Erreur inattendue');
   return body as T;
 }
 export const get = <T>(url: string) => call<T>(url);

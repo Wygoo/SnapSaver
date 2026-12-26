@@ -1,4 +1,4 @@
-// Fabrique de petits exports Snapchat fictifs.
+// Builds small fake Snapchat exports.
 import { execFileSync } from 'node:child_process';
 import { createWriteStream, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -36,7 +36,7 @@ export function video(codec: 'libx264' | 'libx265', audio = true, color = 'red',
 export async function writeZip(path: string, files: FakeFile[]) {
   const zip = new ZipFile();
   for (const { name, data, time = '2024-01-01 10:00:00' } of files) {
-    // L'heure DOS n'a pas de fuseau : on écrit ces chiffres tels quels, comme Snapchat.
+    // DOS time has no time zone: these digits are written as is, like Snapchat does.
     const [y, mo, d, h, mi, s] = time.split(/[- :]/).map(Number) as [number, number, number, number, number, number];
     zip.addBuffer(data, name, { mtime: new Date(y, mo - 1, d, h, mi, s), forceDosTimestamp: true });
   }

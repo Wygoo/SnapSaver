@@ -1,0 +1,38 @@
+// Starts the app on a temporary library, one per test.
+import { readdirSync } from 'node:fs';
+import { join } from 'node:path';
+import { afterEach, beforeEach, expect } from 'vitest';
+import { createApp, type PublicMemory } from '../server/app.ts';
+import type { ImportReport } from '../server/import/extract.ts';
+import { tempDir, writeZip, type FakeFile } from './fixtures.ts';
+
+type Server = Awaited<ReturnType<typeof createApp>>;
+export const host = '127.0.0.1:4321';
+export let temp: ReturnType<typeof tempDir>;
+export let app: Server['app'];
+let importFinished: Server['importFinished'];
+
+export async function start(convert = false) {
+  ({ app, importFinished } = await createApp({
+    library: join(temp.dir, 'library'), defaultFolder: temp.dir, port: 4321, convert, retryDelay: 10,
+  }));
+}
+export const zip = (name: string, files: FakeFile[]) => writeZip(join(temp.dir, name), files);
+export async function api<T>(method: 'GET' | 'POST', url: string, payload?: object) {
+  const response = await app.inject({ method, url, headers: { host }, ...(payload ? { payload } : {}) });
+  return { status: response.statusCode, body: response.json() as T };
+}
+export async function importAll(zips?: string[]) {
+  expect((await api('POST', '/api/import', { folder: temp.dir, zips })).status).toBe(202);
+  await importFinished();
+  const { body } = await api<{ import: { report: ImportReport | null; error: string | null } }>('GET', '/api/state');
+  expect(body.import.error).toBeNull();
+  return body.import.report!;
+}
+export const list = async () => (await api<PublicMemory[]>('GET', '/api/memories')).body;
+export const files = (folder: string) => readdirSync(join(temp.dir, 'library', folder));
+
+export function useApp() {
+  beforeEach(async () => { temp = tempDir(); await start(); });
+  afterEach(async () => { await app.close(); temp.remove(); });
+}

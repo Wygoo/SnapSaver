@@ -1,4 +1,4 @@
-// Extrait des zips uniquement ce que le tri a retenu, puis l'enregistre dans la bibliothèque.
+// Extracts from the zips only what the sorting selected, then stores it in the library.
 import { createHash, randomUUID } from 'node:crypto';
 import { createWriteStream } from 'node:fs';
 import { rename, rm, statfs } from 'node:fs/promises';
@@ -15,19 +15,19 @@ import type { Scan, ScannedMemory, ZipPart } from './scan.ts';
 
 const PARALLEL = 3;
 
-export interface Summary { total: number; nouvelles: number; connues: number; identiques: number; aVerifier: number; octets: number }
-export interface ImportReport extends Summary { erreurs: { fichier: string; message: string }[]; ignores: string[] }
-export interface Progress { fait: number; total: number }
+export interface Summary { total: number; added: number; known: number; identical: number; toReview: number; bytes: number }
+export interface ImportReport extends Summary { errors: { file: string; message: string }[]; ignored: string[] }
+export interface Progress { done: number; total: number }
 
 type Verdicts = Map<ScannedMemory, Verdict<ScannedMemory>>;
 
 export function summarize(scan: Scan, verdicts: Verdicts): Summary {
   const count = (type: Verdict<unknown>['type']) => [...verdicts.values()].filter((v) => v.type === type).length;
-  const octets = [...verdicts].filter(([, v]) => v.type === 'nouvelle' || v.type === 'doute')
+  const bytes = [...verdicts].filter(([, v]) => v.type === 'new' || v.type === 'doubtful')
     .reduce((sum, [m]) => sum + m.mainSize + (m.overlaySize ?? 0), 0);
   return {
-    total: scan.memories.length, nouvelles: count('nouvelle'), connues: count('connue'),
-    identiques: count('identique'), aVerifier: count('doute'), octets,
+    total: scan.memories.length, added: count('new'), known: count('known'),
+    identical: count('identical'), toReview: count('doubtful'), bytes,
   };
 }
 
@@ -44,21 +44,21 @@ export async function importScan(scan: Scan, db: Db, library: Library, onProgres
   const verdicts: Verdicts = classify(scan.memories, db.sources());
   const summary = summarize(scan, verdicts);
   const disk = await statfs(library.root);
-  // Marge : une vidéo H.264 peut être plus lourde que l'originale.
-  const needed = summary.octets * 1.5 + 500_000_000;
-  if (summary.octets > 0 && disk.bavail * disk.bsize < needed) {
+  // Margin: an H.264 video can be heavier than the original.
+  const needed = summary.bytes * 1.5 + 500_000_000;
+  if (summary.bytes > 0 && disk.bavail * disk.bsize < needed) {
     throw new Error(`Il faut environ ${Math.ceil(needed / 1e9)} Go libres pour cet import.`);
   }
 
   db.transaction(() => scan.histories.forEach((rows) => db.saveHistory(rows)));
   const matches = matchHistory(scan.memories, db.history());
   const imported = new Map<ScannedMemory, number>();
-  const erreurs: ImportReport['erreurs'] = [];
+  const errors: ImportReport['errors'] = [];
   const resolve = (target: Target<ScannedMemory>) => ('memoryId' in target ? target.memoryId : imported.get(target.item));
 
-  const work = [...verdicts].filter(([, v]) => v.type !== 'connue');
+  const work = [...verdicts].filter(([, v]) => v.type !== 'known');
   let done = 0;
-  onProgress({ fait: 0, total: work.length });
+  onProgress({ done: 0, total: work.length });
 
   const run = async (jobs: typeof work, parallel: number, action: (item: ScannedMemory, verdict: Verdict<ScannedMemory>) => Promise<void>) => {
     const queue = jobs.values();
@@ -67,30 +67,30 @@ export async function importScan(scan: Scan, db: Db, library: Library, onProgres
         try {
           await action(item, verdict);
         } catch (error) {
-          erreurs.push({ fichier: item.main.entry.fileName, message: (error as Error).message });
+          errors.push({ file: item.main.entry.fileName, message: (error as Error).message });
         }
-        onProgress({ fait: ++done, total: work.length });
+        onProgress({ done: ++done, total: work.length });
       }
     }));
   };
 
-  await run(work.filter(([, v]) => v.type === 'nouvelle'), PARALLEL, async (item) => {
+  await run(work.filter(([, v]) => v.type === 'new'), PARALLEL, async (item) => {
     imported.set(item, await store(scan, item, matches.get(item)!, db, library));
   });
 
-  // Les cas douteux un par un, après les autres : ils peuvent se comparer entre eux. Le groupe est créé en
-  // même temps que la memory, pour qu'une interruption ne fasse jamais oublier la question.
-  await run(work.filter(([, v]) => v.type === 'doute'), 1, async (item, verdict) => {
-    if (verdict.type !== 'doute') return;
+  // Doubtful cases one by one, after the others: they may refer to each other. The group is created along
+  // with the memory, so that an interruption never loses the question.
+  await run(work.filter(([, v]) => v.type === 'doubtful'), 1, async (item, verdict) => {
+    if (verdict.type !== 'doubtful') return;
     const others = verdict.with.map(resolve).filter((id) => id !== undefined);
     imported.set(item, await store(scan, item, matches.get(item)!, db, library, (id) => {
       if (others.length) db.addReview(verdict.reason, [...others, id]);
     }));
   });
 
-  // Les copies identiques, une fois leur original en place.
-  await run(work.filter(([, v]) => v.type === 'identique'), PARALLEL, async (item, verdict) => {
-    if (verdict.type !== 'identique') return;
+  // Identical copies, once their original is in place.
+  await run(work.filter(([, v]) => v.type === 'identical'), PARALLEL, async (item, verdict) => {
+    if (verdict.type !== 'identical') return;
     const id = resolve(verdict.of);
     const original = id === undefined ? undefined : db.memory(id);
     if (!original) throw new Error('La copie d’origine n’a pas pu être importée');
@@ -104,12 +104,12 @@ export async function importScan(scan: Scan, db: Db, library: Library, onProgres
     }
     const { row, gpsUncertain } = matches.get(item)!;
     db.transaction(() => {
-      db.addSource(item, original.id, 'fusionnee');
+      db.addSource(item, original.id, 'merged');
       db.keepOldest(original.id, row, gpsUncertain);
     });
   });
 
-  return { ...summary, erreurs, ignores: scan.unknown };
+  return { ...summary, errors, ignored: scan.unknown };
 }
 
 async function store(scan: Scan, item: ScannedMemory, match: Match, db: Db, library: Library, onStored?: (id: number) => void) {
@@ -133,15 +133,15 @@ async function store(scan: Scan, item: ScannedMemory, match: Match, db: Db, libr
     const { width, height } = video ?? (await imageSize(temp.main));
     await makeThumb(video ? await firstFrame(temp.main) : temp.main, item.overlay ? temp.overlay : null, temp.thumb);
 
-    await place(temp.main, join(library.medias, mainFile));
-    if (overlayFile) await place(temp.overlay, join(library.calques, overlayFile));
-    await place(temp.thumb, join(library.miniatures, thumbFile));
+    await place(temp.main, join(library.media, mainFile));
+    if (overlayFile) await place(temp.overlay, join(library.overlays, overlayFile));
+    await place(temp.thumb, join(library.thumbs, thumbFile));
 
     const memory: NewMemory = {
       kind: item.kind, takenAt: match.row.takenAt, lat: match.row.lat, lon: match.row.lon, gpsUncertain: match.gpsUncertain,
       mainFile, mainSha, overlayFile, overlaySha, thumbFile, width, height,
       duration: video?.duration ?? null, hasAudio: video?.hasAudio ? 1 : 0,
-      convertState: video && video.codec !== 'h264' ? 'attente' : 'inutile',
+      convertState: video && video.codec !== 'h264' ? 'pending' : 'not_needed',
     };
     return db.transaction(() => {
       const id = db.addMemory(memory, item);

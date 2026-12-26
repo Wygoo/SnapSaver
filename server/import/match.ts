@@ -1,9 +1,9 @@
-// Relie chaque fichier à la liste officielle de Snapchat pour retrouver la seconde exacte et le lieu.
+// Matches each file with Snapchat's official list to recover the exact second and the place.
 import type { HistoryRow, Kind, Source } from '../db.ts';
 
 export interface Match { row: HistoryRow; gpsUncertain: number }
 
-/** Les heures des zips sont arrondies à 2 s : on arrondit la liste de la même façon. */
+/** Zip times are rounded to 2 s: the list is rounded the same way. */
 export function slot(takenAt: string, kind: Kind) {
   const seconds = Number(takenAt.slice(17, 19));
   return `${takenAt.slice(0, 17)}${String(seconds - (seconds % 2)).padStart(2, '0')}Z/${kind}`;
@@ -31,7 +31,7 @@ export function matchHistory<T extends Source>(memories: T[], history: HistoryRo
   return result;
 }
 
-/** Ce que Snapchat liste mais qu'aucun zip importé ne contient, par jour. */
+/** What Snapchat lists but no imported zip contains, per day. */
 export function missingByDay(sources: Source[], history: HistoryRow[]) {
   const have = groupBySlot(sources, (s) => slot(s.fileTime, s.kind));
   const days = new Map<string, number>();

@@ -1,11 +1,11 @@
-// Applique la préférence de l'utilisateur aux photos présentes avec et sans textes ou dessins.
+// Applies the user's preference to photos that exist both with and without texts or drawings.
 import type { Db, Memory } from './db.ts';
 
-export const PREFERENCES = ['avec', 'sans', 'demander'] as const;
+export const PREFERENCES = ['with', 'without', 'ask'] as const;
 export type Preference = (typeof PREFERENCES)[number];
 export const isPreference = (value: unknown): value is Preference => PREFERENCES.includes(value as Preference);
 
-/** Même image d'origine, avec textes ou dessins d'un côté et sans de l'autre. */
+/** Same original image, with texts or drawings on one side and without on the other. */
 export const isTextVariant = (members: Memory[]) =>
   members.every((m) => m.mainSha === members[0]?.mainSha) &&
   members.some((m) => m.overlayFile) && members.some((m) => !m.overlayFile);
@@ -13,22 +13,22 @@ export const isTextVariant = (members: Memory[]) =>
 export const countTextVariants = (db: Db) =>
   db.openReviews().filter((review) => isTextVariant(db.reviewMemories(review.id))).length;
 
-/** Traite les doublons en attente. Les versions écartées restent récupérables. Renvoie le nombre de groupes réglés. */
+/** Settles pending duplicates. Discarded versions can be restored. Returns the number of groups settled. */
 export function applyPreference(db: Db): number {
-  const preference = db.setting('doublonsTexte');
-  if (preference !== 'avec' && preference !== 'sans') return 0;
+  const preference = db.setting('textVariants');
+  if (preference !== 'with' && preference !== 'without') return 0;
   return db.transaction(() => {
     let settled = 0;
     for (const review of db.openReviews()) {
       const members = db.reviewMemories(review.id);
       if (!isTextVariant(members)) continue;
-      const keep = members.filter((m) => (m.overlayFile !== null) === (preference === 'avec'));
+      const keep = members.filter((m) => (m.overlayFile !== null) === (preference === 'with'));
       for (const m of members) {
         if (keep.includes(m)) continue;
-        db.setStatus(m.id, 'ecartee');
+        db.setStatus(m.id, 'discarded');
         db.removeFromReview(review.id, m.id);
       }
-      // S'il reste plusieurs textes différents, c'est toujours à l'utilisateur de choisir.
+      // When several different texts remain, the choice still belongs to the user.
       if (keep.length > 1) continue;
       db.setStatus(keep[0]!.id, 'active');
       db.resolveReview(review.id);
