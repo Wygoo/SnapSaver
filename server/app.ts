@@ -6,11 +6,13 @@ import Fastify, { type FastifyReply } from 'fastify';
 import { openDb, type Memory } from './db.ts';
 import { applyPreferences, countPending, isPreference, readPreferences } from './preferences.ts';
 import { classify } from './import/dedupe.ts';
-import { importScan, summarize, type ImportReport, type Progress } from './import/extract.ts';
+import { describeDeleted, findDeleted, importScan, summarize, type ImportReport, type Progress } from './import/extract.ts';
 import { missingByDay } from './import/match.ts';
+import { Previews } from './import/preview.ts';
 import { listZips, scanZips } from './import/scan.ts';
 import { clearTemp, openLibrary, removeFiles } from './library.ts';
 import { Converter } from './media/convert.ts';
+import { placeName } from './places.ts';
 
 export interface Options { library: string; web?: string; defaultFolder: string; port: number; convert?: boolean; retryDelay?: number }
 
@@ -30,6 +32,7 @@ export async function createApp(options: Options) {
   await clearTemp(library);
   const db = openDb(library.database);
   const converter = new Converter(db, library, options.retryDelay);
+  const previews = new Previews(library);
   const state: ImportState = { running: false, progress: null, report: null, error: null };
   let importing: Promise<void> | null = null;
   applyPreferences(db); // in case the app was killed right after an import
@@ -67,6 +70,7 @@ export async function createApp(options: Options) {
     if (!zips.length) throw new UserError('Aucun zip à lire dans ce dossier.');
     return zips;
   }
+  const readIds = (value: unknown) => (Array.isArray(value) ? value.filter((id): id is number => Number.isSafeInteger(id)) : []);
   const memoryOr404 = (id: string) => {
     const memory = db.memory(Number(id));
     if (!memory || memory.status === 'deleted') throw Object.assign(new Error('Memory introuvable'), { statusCode: 404 });
@@ -83,13 +87,16 @@ export async function createApp(options: Options) {
   app.post<{ Body: { folder?: unknown; zips?: unknown } }>('/api/analyze', async (request) => {
     const scan = await scanZips(await selectedZips(request.body)).catch((e: Error) => { throw new UserError(e.message); });
     try {
-      return { ...summarize(scan, classify(scan.memories, db.sources())), ignored: scan.unknown };
+      const verdicts = classify(scan.memories, db.sources());
+      const deleted = findDeleted(verdicts, db);
+      await previews.reset(deleted);
+      return { ...summarize(scan, verdicts, db), deleted: describeDeleted(deleted, db), ignored: scan.unknown };
     } finally {
       scan.close();
     }
   });
 
-  app.post<{ Body: { folder?: unknown; zips?: unknown } }>('/api/import', async (request, reply) => {
+  app.post<{ Body: { folder?: unknown; zips?: unknown; restore?: unknown } }>('/api/import', async (request, reply) => {
     if (state.running) throw new UserError('Un import est déjà en cours.');
     Object.assign(state, { running: true, progress: null, report: null, error: null } satisfies ImportState);
     let zips: string[];
@@ -99,11 +106,12 @@ export async function createApp(options: Options) {
       state.running = false;
       throw error;
     }
+    const restore = readIds(request.body.restore);
     importing = (async () => {
       try {
         const scan = await scanZips(zips);
         try {
-          state.report = await importScan(scan, db, library, (progress) => { state.progress = progress; });
+          state.report = await importScan(scan, db, library, restore, (progress) => { state.progress = progress; });
           applyPreferences(db);
         } finally {
           scan.close();
@@ -112,6 +120,7 @@ export async function createApp(options: Options) {
         state.error = (error as Error).message;
       } finally {
         state.running = false;
+        await previews.reset().catch(() => {});
         if (options.convert !== false) converter.start();
       }
     })();
@@ -121,14 +130,20 @@ export async function createApp(options: Options) {
   app.get('/api/missing', async () => missingByDay(db.sources(), db.history()));
   app.get('/api/memories', async () => db.memories('active').map(publicMemory));
   app.get<{ Params: { id: string } }>('/api/memories/:id', async (request) => publicMemory(memoryOr404(request.params.id)));
+  app.get<{ Params: { id: string } }>('/api/memories/:id/place', async (request) => {
+    const { lat, lon } = memoryOr404(request.params.id);
+    return { place: lat === null || lon === null ? null : placeName(lat, lon) };
+  });
+  app.get<{ Params: { id: string } }>('/api/memories/:id/duplicates', async (request) =>
+    db.activeDuplicates(memoryOr404(request.params.id).id).map(publicMemory));
   app.post<{ Params: { id: string } }>('/api/memories/:id/prioritize', async (request) => {
     const memory = memoryOr404(request.params.id);
     if (memory.convertState === 'pending' && options.convert !== false) converter.prioritize(memory.id);
     return publicMemory(memory);
   });
   app.post<{ Body: { ids?: unknown } }>('/api/memories/delete', async (request) => {
-    const ids = request.body?.ids;
-    if (!Array.isArray(ids) || !ids.length || !ids.every(Number.isSafeInteger)) throw new UserError('Aucun média à supprimer.');
+    const ids = readIds(request.body?.ids);
+    if (!ids.length) throw new UserError('Aucun média à supprimer.');
     const files = db.deleteMemories(ids);
     converter.cancel(ids);
     await removeFiles(files, db, library);
@@ -164,8 +179,10 @@ export async function createApp(options: Options) {
     return { ok: true };
   });
   app.get('/api/discarded', async () => db.memories('discarded').map(publicMemory));
-  app.post<{ Params: { id: string } }>('/api/discarded/:id/restore', async (request) => {
-    db.setStatus(memoryOr404(request.params.id).id, 'active');
+  app.post<{ Body: { ids?: unknown } }>('/api/discarded/restore', async (request) => {
+    const ids = readIds(request.body?.ids);
+    if (!ids.length) throw new UserError('Aucun média à restaurer.');
+    db.transaction(() => ids.forEach((id) => { if (db.memory(id)?.status === 'discarded') db.setStatus(id, 'active'); }));
     return { ok: true };
   });
 
@@ -175,6 +192,9 @@ export async function createApp(options: Options) {
   app.get<ById>('/files/media/:id', (request, reply) => send(reply, memoryOr404(request.params.id).mainFile, library.media));
   app.get<ById>('/files/overlay/:id', (request, reply) => send(reply, memoryOr404(request.params.id).overlayFile, library.overlays));
   app.get<ById>('/files/thumb/:id', (request, reply) => send(reply, memoryOr404(request.params.id).thumbFile, library.thumbs));
+
+  app.get<ById>('/files/deleted/:id', async (request, reply) =>
+    send(reply, await (previews.get(Number(request.params.id)) ?? null), library.temp));
 
   app.addHook('onClose', async () => {
     await converter.stop();

@@ -1,19 +1,15 @@
-import { useEffect, useRef, useState } from 'react';
-import { fullDate, type PublicMemory } from './api.ts';
+import { useEffect, useState } from 'react';
+import { fullDate, get, type PublicMemory } from './api.ts';
 import { Media } from './Media.tsx';
+import { useModal } from './useModal.ts';
 
 interface Props { memories: PublicMemory[]; index: number; onMove: (index: number) => void; onClose: () => void }
 
 export function Viewer({ memories, index, onMove, onClose }: Props) {
-  const dialog = useRef<HTMLDialogElement>(null);
+  const dialog = useModal();
   const [overlay, setOverlay] = useState(true);
   const memory = memories[index]!;
 
-  useEffect(() => {
-    const element = dialog.current!;
-    element.showModal();
-    return () => element.close();
-  }, []);
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       const step = event.key === 'ArrowRight' ? 1 : event.key === 'ArrowLeft' ? -1 : 0;
@@ -30,10 +26,7 @@ export function Viewer({ memories, index, onMove, onClose }: Props) {
       <div className="viewer-bar">
         <div>
           <strong>{fullDate(memory.date)}</strong>
-          {memory.lat !== null && memory.lon !== null && (
-            <a href={`https://www.openstreetmap.org/?mlat=${memory.lat}&mlon=${memory.lon}#map=15/${memory.lat}/${memory.lon}`}
-              target="_blank" rel="noreferrer">Voir le lieu sur une carte{memory.uncertainPlace && ' (incertain)'}</a>
-          )}
+          {memory.lat !== null && <Place key={memory.id} memory={memory} />}
           {memory.type === 'video' && !memory.hasAudio && <span className="muted">Vidéo sans son</span>}
         </div>
         <div className="row">
@@ -48,4 +41,15 @@ export function Viewer({ memories, index, onMove, onClose }: Props) {
       </div>
     </dialog>
   );
+}
+
+/** Town, region and country, or nothing when they are unknown. */
+function Place({ memory }: { memory: PublicMemory }) {
+  const [place, setPlace] = useState<string | null>(null);
+  useEffect(() => {
+    let alive = true;
+    get<{ place: string | null }>(`/api/memories/${memory.id}/place`).then((r) => { if (alive) setPlace(r.place); }, () => {});
+    return () => { alive = false; };
+  }, [memory.id]);
+  return place && <span>{place}{memory.uncertainPlace && ' (incertain)'}</span>;
 }

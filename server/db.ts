@@ -26,7 +26,7 @@ export interface Memory {
   lat: number | null;
   lon: number | null;
   gpsUncertain: number;
-  /** A deleted memory keeps its row, without files, so that a new import does not bring it back. */
+  /** A deleted memory keeps its row, without files, so that a new import recognises it. */
   status: 'active' | 'discarded' | 'deleted';
   mainFile: string;
   mainSha: string;
@@ -192,6 +192,17 @@ export function openDb(path: string) {
            AND (SELECT COUNT(*) FROM reviewItems WHERE reviewId = reviews.id) < 2`);
       return files;
     }),
+    /** Brings a deleted memory back with new files. Its date and place never left. */
+    undelete: (id: number, m: Omit<NewMemory, 'kind' | 'takenAt' | 'lat' | 'lon' | 'gpsUncertain'>) =>
+      run(`UPDATE memories SET status = 'active', mainFile = ?, overlayFile = ?, thumbFile = ?, width = ?, height = ?,
+             duration = ?, hasAudio = ?, convertState = ? WHERE id = ? AND status = 'deleted'`,
+        m.mainFile, m.overlayFile, m.thumbFile, m.width, m.height, m.duration, m.hasAudio, m.convertState, id),
+    /** Versions in the gallery that duplicate this memory: same image, or once compared together. */
+    activeDuplicates: (id: number) =>
+      all<Memory>(`SELECT * FROM memories WHERE status = 'active' AND id != ?1 AND (
+                     mainSha = (SELECT mainSha FROM memories WHERE id = ?1)
+                     OR id IN (SELECT memoryId FROM reviewItems WHERE reviewId IN (SELECT reviewId FROM reviewItems WHERE memoryId = ?1)))
+                   ORDER BY takenAt, id`, id),
     /** An older identical copy gives its date and place to the memory that is kept. */
     keepOldest: (id: number, h: HistoryRow, gpsUncertain: number) =>
       run('UPDATE memories SET takenAt = ?, lat = ?, lon = ?, gpsUncertain = ? WHERE id = ? AND takenAt > ?',

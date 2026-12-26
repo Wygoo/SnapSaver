@@ -45,7 +45,7 @@ describe('import', () => {
     expect(await importAll()).toMatchObject({ known: 2, added: 0, toReview: 0 });
     expect((await api('GET', '/api/duplicates')).body).toEqual([]);
     const [hidden] = (await api<PublicMemory[]>('GET', '/api/discarded')).body;
-    await api('POST', `/api/discarded/${hidden!.id}/restore`);
+    await api('POST', '/api/discarded/restore', { ids: [hidden!.id] });
     expect(await list()).toHaveLength(2);
   });
 

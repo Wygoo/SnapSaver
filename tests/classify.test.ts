@@ -13,7 +13,7 @@ const verdict = (item: Source, registry: StoredSource[], others: Source[] = []) 
 
 describe('sorting a new export', () => {
   it('case 1: ignores a file already known', () => {
-    expect(verdict(source(), [stored()])).toEqual({ type: 'known' });
+    expect(verdict(source(), [stored()])).toEqual({ type: 'known', of: { memoryId: 1 } });
   });
   it('case 2: recognises the same content under another identity', () => {
     expect(verdict(source({ uuid: 'b' }), [stored()])).toEqual({ type: 'identical', of: { memoryId: 1 }, mustHash: false });

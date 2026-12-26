@@ -1,4 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react';
+import { decideAll, DeletedDialog, type Decisions } from './DeletedDialog.tsx';
 import { PendingPreferences } from './Settings.tsx';
 import { get, gigabytes, plural, post, shortDate, type Analysis, type State } from './api.ts';
 
@@ -9,6 +10,8 @@ export function Import({ state, onChange, onDone }: Props) {
   const [zips, setZips] = useState<string[] | null>(null);
   const [chosen, setChosen] = useState<Set<string>>(new Set());
   const [analysis, setAnalysis] = useState<Analysis | null>(null);
+  const [decisions, setDecisions] = useState<Decisions>(new Map());
+  const [choosing, setChoosing] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const { running, progress, report, error: importError } = state.import;
@@ -53,7 +56,26 @@ export function Import({ state, onChange, onDone }: Props) {
     );
   }
 
-  const todo = analysis ? analysis.added + analysis.toReview + analysis.identical : 0;
+  const deleted = analysis?.deleted ?? [];
+  const restored = deleted.filter((m) => decisions.get(m.id));
+  const undecided = deleted.length - decisions.size;
+  const todo = analysis ? analysis.added + analysis.toReview + analysis.identical + restored.length + undecided : 0;
+  const analyze = () => attempt(async () => {
+    const found = await post<Analysis>('/api/analyze', body);
+    const preference = state.preferences.deletedMemories;
+    const automatic = preference === 'ignore' || preference === 'import';
+    setAnalysis(found);
+    setDecisions(automatic ? decideAll(found.deleted, preference === 'import') : new Map());
+    setChoosing(found.deleted.length > 0 && !automatic);
+  });
+  const launch = () => {
+    if (undecided) return setChoosing(true);
+    void attempt(async () => {
+      await post('/api/import', { ...body, restore: restored.map((m) => m.id) });
+      setAnalysis(null);
+      await onChange();
+    });
+  };
   return (
     <main className="page">
       <h1>Importer des memories</h1>
@@ -74,7 +96,7 @@ export function Import({ state, onChange, onDone }: Props) {
               <input type="checkbox" checked={chosen.has(zip)} onChange={() => toggle(zip)} /> {zip}
             </label>
           ))}
-          <button disabled={busy || !chosen.size} onClick={() => attempt(async () => setAnalysis(await post<Analysis>('/api/analyze', body)))}>
+          <button disabled={busy || !chosen.size} onClick={analyze}>
             {busy ? 'Lecture…' : 'Analyser'}
           </button>
         </fieldset>
@@ -88,11 +110,22 @@ export function Import({ state, onChange, onDone }: Props) {
             <li>{plural(analysis.known, 'déjà importée')}</li>
             <li>{plural(analysis.identical, 'copie identique', 'copies identiques')}, à fusionner</li>
             <li>{plural(analysis.toReview, 'doublon possible', 'doublons possibles')}, à vérifier ensuite</li>
+            {deleted.length > 0 && (
+              <li>
+                {plural(deleted.length, 'média supprimé auparavant', 'médias supprimés auparavant')} : {restored.length} à importer,{' '}
+                {plural(decisions.size - restored.length, 'ignoré')}{undecided > 0 && `, ${undecided} à décider`}{' '}
+                <button className="small" onClick={() => setChoosing(true)}>{undecided ? 'Choisir' : 'Modifier'}</button>
+              </li>
+            )}
           </ul>
+          {choosing && (
+            <DeletedDialog memories={deleted} state={state} decisions={decisions} onDecide={setDecisions} onChange={onChange}
+              onClose={() => setChoosing(false)} />
+          )}
           {analysis.toReview > 0 && <PendingPreferences state={state} onChange={onChange} all />}
           {todo > 0
-            ? <button className="primary" disabled={busy} onClick={() => attempt(async () => { await post('/api/import', body); setAnalysis(null); await onChange(); })}>
-                Importer ({gigabytes(analysis.bytes)})
+            ? <button className="primary" disabled={busy} onClick={launch}>
+                Importer ({gigabytes(restored.reduce((sum, m) => sum + m.bytes, analysis.bytes))})
               </button>
             : <p>Tout est déjà dans ta galerie.</p>}
         </section>
@@ -103,7 +136,8 @@ export function Import({ state, onChange, onDone }: Props) {
           <h2>Import terminé</h2>
           <ul>
             <li>{plural(report.added + report.toReview, 'memory lue', 'memories lues')} dans les zips, en plus de {plural(report.known, 'déjà connue')}</li>
-            <li>{plural(report.identical, 'copie identique', 'copies identiques')} fusionnées</li>
+            <li>{plural(report.identical, 'copie identique fusionnée', 'copies identiques fusionnées')}</li>
+            {report.restored > 0 && <li>{plural(report.restored, 'média supprimé auparavant, de nouveau dans ta galerie', 'médias supprimés auparavant, de nouveau dans ta galerie')}</li>}
           </ul>
           {report.errors.length > 0 && (
             <details>

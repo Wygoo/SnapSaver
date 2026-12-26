@@ -5,7 +5,7 @@ import { slot } from './match.ts';
 /** A target is either a memory already in the database or a file of the same import. */
 export type Target<T> = { memoryId: number } | { item: T };
 export type Verdict<T> =
-  | { type: 'known' }
+  | { type: 'known'; of: Target<T> }
   | { type: 'identical'; of: Target<T>; mustHash: boolean }
   | { type: 'doubtful'; reason: Reason; with: Target<T>[] }
   | { type: 'new' };
@@ -16,14 +16,14 @@ const identityKey = (s: Source) => `${s.date}/${s.uuid}/${contentKey(s)}`;
 
 export function classify<T extends Source>(items: T[], registry: StoredSource[]): Map<T, Verdict<T>> {
   interface Seen { source: Source; target: Target<T> }
-  const identities = new Set<string>();
+  const identities = new Map<string, Target<T>>();
   const byContent = new Map<string, Seen>();
   const byMain = new Map<string, Seen[]>();
   const byUuid = new Map<string, Seen[]>();
   const push = (map: Map<string, Seen[]>, key: string, seen: Seen) => map.set(key, [...(map.get(key) ?? []), seen]);
   const remember = (source: Source, target: Target<T>) => {
     const seen = { source, target };
-    identities.add(identityKey(source));
+    identities.set(identityKey(source), target);
     if (!byContent.has(contentKey(source))) byContent.set(contentKey(source), seen);
     push(byMain, mainKey(source), seen);
     push(byUuid, source.uuid, seen);
@@ -49,8 +49,9 @@ export function classify<T extends Source>(items: T[], registry: StoredSource[])
   const verdicts = new Map<T, Verdict<T>>();
   // From oldest to newest: the first version met is the one we keep.
   for (const item of [...items].sort((a, b) => (a.fileTime < b.fileTime ? -1 : a.fileTime > b.fileTime ? 1 : 0))) {
-    if (identities.has(identityKey(item))) {
-      verdicts.set(item, { type: 'known' });
+    const known = identities.get(identityKey(item));
+    if (known) {
+      verdicts.set(item, { type: 'known', of: known });
       continue;
     }
     const same = byContent.get(contentKey(item));
@@ -58,7 +59,7 @@ export function classify<T extends Source>(items: T[], registry: StoredSource[])
       // Same size and CRC, plus another common point: no need to read the file again.
       const confirmed = same.source.uuid === item.uuid || same.source.fileTime === item.fileTime;
       verdicts.set(item, { type: 'identical', of: same.target, mustHash: !confirmed });
-      identities.add(identityKey(item));
+      identities.set(identityKey(item), same.target);
       continue;
     }
     const sameMain = byMain.get(mainKey(item));

@@ -22,8 +22,8 @@ export async function api<T>(method: 'GET' | 'POST', url: string, payload?: obje
   const response = await app.inject({ method, url, headers: { host }, ...(payload ? { payload } : {}) });
   return { status: response.statusCode, body: response.json() as T };
 }
-export async function importAll(zips?: string[]) {
-  expect((await api('POST', '/api/import', { folder: temp.dir, zips })).status).toBe(202);
+export async function importAll(zips?: string[], restore?: number[]) {
+  expect((await api('POST', '/api/import', { folder: temp.dir, zips, restore })).status).toBe(202);
   await importFinished();
   const { body } = await api<{ import: { report: ImportReport | null; error: string | null } }>('GET', '/api/state');
   expect(body.import.error).toBeNull();

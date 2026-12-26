@@ -33,9 +33,13 @@ Video conversion resumes by itself when the app reopens or the PC wakes up. The 
 | `server/import/dedupe.ts` | sorts: already known, identical, doubtful or new |
 | `server/import/extract.ts` | extracts only what is new |
 | `server/media/convert.ts` | converts HEVC videos to H.264 in the background |
+| `server/import/preview.ts` | shows deleted memories found in the zips |
+| `server/places.ts` | names the nearest town from a local list, without any online service |
 | `server/preferences.ts` | applies your preferences to duplicates |
 | `server/db.ts` | the SQLite database, with all the SQL |
 | `web/` | the React interface |
+
+Town names come from [GeoNames](https://www.geonames.org) (CC BY 4.0), through the `cities.json` package.
 
 ## Develop
 

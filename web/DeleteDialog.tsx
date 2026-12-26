@@ -1,20 +1,15 @@
-import { useEffect, useRef, useState } from 'react';
+import { useState } from 'react';
 import { number, post, type PublicMemory } from './api.ts';
+import { useModal } from './useModal.ts';
 
 interface Props { memories: PublicMemory[]; onDone: () => Promise<void>; onClose: () => void }
 
 export function DeleteDialog({ memories, onDone, onClose }: Props) {
-  const dialog = useRef<HTMLDialogElement>(null);
+  const dialog = useModal();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const many = memories.length > 1;
   const single = memories[0]!.type === 'video' ? 'cette vidéo' : 'cette photo';
-
-  useEffect(() => {
-    const element = dialog.current!;
-    element.showModal();
-    return () => element.close();
-  }, []);
 
   async function confirm() {
     setBusy(true);
@@ -31,8 +26,8 @@ export function DeleteDialog({ memories, onDone, onClose }: Props) {
     <dialog ref={dialog} className="confirm" aria-labelledby="delete-title" onCancel={(e) => { e.preventDefault(); if (!busy) onClose(); }}>
       <h2 id="delete-title">Supprimer {many ? `ces ${number(memories.length)} médias` : single} ?</h2>
       <p>
-        {many ? 'Ils seront définitivement effacés' : 'Elle sera définitivement effacée'} de ta bibliothèque, et un nouvel import ne{' '}
-        {many ? 'les' : 'la'} fera pas revenir. Tes zips Snapchat ne sont pas modifiés.
+        {many ? 'Ils seront définitivement effacés' : 'Elle sera définitivement effacée'} de ta bibliothèque. Tes zips Snapchat ne sont
+        pas modifiés : pour {many ? 'les' : 'la'} récupérer, il faudra les importer à nouveau.
       </p>
       {error && <p className="alert" role="alert">{error}</p>}
       <div className="row end">

@@ -1,0 +1,23 @@
+// French names of regions that GeoNames only gives in English, for nearby or often visited countries.
+export const FRENCH_REGIONS: Record<string, string> = {
+  'FR.94': 'Corse', 'FR.53': 'Bretagne', 'FR.75': 'Nouvelle-Aquitaine', 'FR.28': 'Normandie',
+  'ES.31': 'Murcie', 'ES.07': 'Îles Baléares', 'ES.51': 'Andalousie', 'ES.53': 'Îles Canaries', 'ES.54': 'Castille-La Manche',
+  'ES.57': 'Estrémadure', 'ES.60': 'Communauté valencienne', 'ES.34': 'Asturies', 'ES.39': 'Cantabrie',
+  'ES.55': 'Castille-et-León', 'ES.56': 'Catalogne', 'ES.58': 'Galice', 'ES.59': 'Pays basque',
+  'IT.15': 'Sicile', 'IT.14': 'Sardaigne', 'IT.03': 'Calabre', 'IT.20': 'Vénétie', 'IT.19': 'Vallée d’Aoste', 'IT.18': 'Ombrie',
+  'IT.17': 'Trentin-Haut-Adige', 'IT.16': 'Toscane', 'IT.13': 'Pouilles', 'IT.12': 'Piémont', 'IT.10': 'Marches', 'IT.09': 'Lombardie',
+  'IT.08': 'Ligurie', 'IT.07': 'Latium', 'IT.06': 'Frioul-Vénétie Julienne', 'IT.05': 'Émilie-Romagne', 'IT.04': 'Campanie',
+  'IT.01': 'Abruzzes',
+  'CH.TI': 'Tessin', 'CH.TG': 'Thurgovie', 'CH.SO': 'Soleure', 'CH.SH': 'Schaffhouse', 'CH.SG': 'Saint-Gall', 'CH.OW': 'Obwald',
+  'CH.NW': 'Nidwald', 'CH.ZG': 'Zoug', 'CH.GL': 'Glaris', 'CH.GE': 'Genève', 'CH.BE': 'Berne', 'CH.BS': 'Bâle-Ville',
+  'CH.BL': 'Bâle-Campagne', 'CH.AG': 'Argovie',
+  'BE.BRU': 'Bruxelles-Capitale', 'BE.WAL': 'Wallonie', 'BE.VLG': 'Flandre',
+  'DE.15': 'Thuringe', 'DE.14': 'Saxe-Anhalt', 'DE.13': 'Saxe', 'DE.09': 'Sarre', 'DE.08': 'Rhénanie-Palatinat',
+  'DE.07': 'Rhénanie-du-Nord-Westphalie', 'DE.06': 'Basse-Saxe', 'DE.12': 'Mecklembourg-Poméranie-Occidentale', 'DE.05': 'Hesse',
+  'DE.04': 'Hambourg', 'DE.03': 'Brême', 'DE.11': 'Brandebourg', 'DE.16': 'Berlin', 'DE.02': 'Bavière', 'DE.01': 'Bade-Wurtemberg',
+  'PT.14': 'Lisbonne', 'PT.10': 'Madère', 'PT.23': 'Açores',
+  'GB.ENG': 'Angleterre', 'GB.SCT': 'Écosse', 'GB.WLS': 'Pays de Galles', 'GB.NIR': 'Irlande du Nord',
+  'US.CA': 'Californie', 'US.FL': 'Floride', 'US.LA': 'Louisiane', 'US.GA': 'Géorgie', 'US.HI': 'Hawaï', 'US.PA': 'Pennsylvanie',
+  'US.VA': 'Virginie', 'US.WV': 'Virginie-Occidentale', 'US.NC': 'Caroline du Nord', 'US.SC': 'Caroline du Sud',
+  'US.ND': 'Dakota du Nord', 'US.SD': 'Dakota du Sud', 'US.NM': 'Nouveau-Mexique',
+};

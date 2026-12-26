@@ -1,10 +1,10 @@
 import type { PublicMemory } from '../server/app.ts';
 import type { Reason } from '../server/db.ts';
-import type { PreferenceName, Preferences } from '../server/preferences.ts';
-import type { ImportReport, Progress, Summary } from '../server/import/extract.ts';
+import type { DuplicateKind, PreferenceName, Preferences } from '../server/preferences.ts';
+import type { DeletedMemory, ImportReport, Progress, Summary } from '../server/import/extract.ts';
 
-export type { PublicMemory, Reason, ImportReport, PreferenceName, Preferences };
-export type Analysis = Summary & { ignored: string[] };
+export type { PublicMemory, Reason, DeletedMemory, ImportReport, DuplicateKind, PreferenceName, Preferences };
+export type Analysis = Summary & { deleted: DeletedMemory[]; ignored: string[] };
 export interface State {
   defaultFolder: string;
   library: string;
@@ -16,7 +16,7 @@ export interface State {
   reviews: number;
   preferences: Preferences;
   /** Groups to check that each preference could settle. */
-  pendingDuplicates: Record<PreferenceName, number>;
+  pendingDuplicates: Record<DuplicateKind, number>;
   conversion: Partial<Record<PublicMemory['conversion'], number>>;
 }
 export interface Review { id: number; reason: Reason; memories: PublicMemory[] }

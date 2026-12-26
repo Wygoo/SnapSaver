@@ -52,6 +52,18 @@ export function parseHistory(text: string): HistoryRow[] {
   });
 }
 
+/** Reads one file of a zip without keeping the zip open: Windows would prevent the user from moving it. */
+export async function openPart({ zip, entry }: ZipPart) {
+  const file = await new Promise<yauzl.ZipFile>((resolve, reject) =>
+    yauzl.open(zip, { lazyEntries: true, autoClose: false }, (error, f) => (error ? reject(error) : resolve(f))));
+  try {
+    return await new Promise<Readable>((resolve, reject) =>
+      file.openReadStream(entry, (error, stream) => (error ? reject(error) : resolve(stream))));
+  } finally {
+    file.close(); // takes effect once the stream is over
+  }
+}
+
 async function readAll(stream: Readable) {
   const chunks: Buffer[] = [];
   for await (const chunk of stream) chunks.push(chunk as Buffer);

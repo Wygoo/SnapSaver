@@ -17,7 +17,8 @@ describe('deleting memories', () => {
     expect((await list()).map((m) => m.id)).toEqual([other!.id]);
     expect(counts()).toEqual([1, 0, 1, 0]);
     expect((await api('GET', `/api/memories/${target!.id}`)).status).toBe(404);
-    expect((await api('POST', `/api/discarded/${target!.id}/restore`)).status).toBe(404);
+    await api('POST', '/api/discarded/restore', { ids: [target!.id] });
+    expect(await list()).toHaveLength(1);
     expect((await app.inject({ url: `/files/media/${other!.id}`, headers: { host } })).statusCode).toBe(200);
   });
 

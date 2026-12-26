@@ -23,7 +23,7 @@ describe('preference with or without texts', () => {
   it('asks until something is chosen, then settles pending duplicates', async () => {
     await importAll();
     expect((await api('GET', '/api/state')).body).toMatchObject({
-      preferences: { textVariants: null, differentTexts: null }, reviews: 2, pendingDuplicates: { textVariants: 1, differentTexts: 1 },
+      preferences: { textVariants: null, differentTexts: null, deletedMemories: null }, reviews: 2, pendingDuplicates: { textVariants: 1, differentTexts: 1 },
     });
     expect((await choose('ask')).body.settled).toBe(0);
     expect((await choose('nonsense')).status).toBe(400);
