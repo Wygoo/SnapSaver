@@ -53,7 +53,7 @@ export function Gallery({ memories, onImport }: { memories: PublicMemory[]; onIm
   const close = useCallback(() => setOpened(null), []);
   const visible = virtual.getVirtualItems();
   const top = virtual.scrollOffset ?? 0;
-  const firstRow = visible.find((v) => v.end > top)?.index ?? 0;
+  const firstRow = visible.find((v) => v.end > top + 2)?.index ?? 0;
   const currentYear = years.findLast((y) => y.row <= firstRow)?.year;
 
   return (
