@@ -1,4 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react';
+import { PreferenceForm } from './Settings.tsx';
 import { get, gigabytes, plural, post, shortDate, type Analysis, type State } from './api.ts';
 
 interface Props { state: State; onChange: () => Promise<void>; onDone: (page: 'galerie' | 'doublons') => void }
@@ -88,6 +89,7 @@ export function Import({ state, onChange, onDone }: Props) {
             <li>{plural(analysis.identiques, 'copie identique', 'copies identiques')}, à fusionner</li>
             <li>{plural(analysis.aVerifier, 'doublon possible', 'doublons possibles')}, à vérifier ensuite</li>
           </ul>
+          {analysis.aVerifier > 0 && state.preference === null && <PreferenceForm state={state} onChange={onChange} />}
           {todo > 0
             ? <button className="primary" disabled={busy} onClick={() => attempt(async () => { await post('/api/import', body); setAnalysis(null); await onChange(); })}>
                 Importer ({gigabytes(analysis.octets)})

@@ -20,6 +20,10 @@ Ouvre ensuite http://127.0.0.1:4321.
 
 Réglages possibles, par variables d'environnement : `PORT`, `BIBLIOTHEQUE`, `FFMPEG_PATH`, `FFPROBE_PATH`, `CONVERSION=non`.
 
+## Veille, fermeture, coupure
+
+La conversion des vidéos reprend toute seule à la réouverture de l'application, ou au réveil du PC. L'original n'est effacé de la bibliothèque qu'une fois la version convertie contrôlée et écrite sur le disque. Un import interrompu se relance depuis l'onglet « Importer » : il ne refait que ce qui manque.
+
 ## Comment ça marche
 
 | Fichier | Rôle |
@@ -29,6 +33,7 @@ Réglages possibles, par variables d'environnement : `PORT`, `BIBLIOTHEQUE`, `FF
 | `server/import/dedupe.ts` | trie : déjà connue, identique, à vérifier ou nouvelle |
 | `server/import/extract.ts` | extrait seulement ce qui est nouveau |
 | `server/media/convert.ts` | convertit les vidéos HEVC en H.264, en arrière-plan |
+| `server/doublons.ts` | applique ta préférence pour les photos avec et sans textes |
 | `server/db.ts` | la base SQLite, avec tout le SQL |
 | `web/` | l'interface React |
 

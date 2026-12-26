@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useState } from 'react';
-import { fullDate, get, plural, post, type PublicMemory, type Review } from './api.ts';
+import { fullDate, get, plural, post, type PublicMemory, type Review, type State } from './api.ts';
 import { Media } from './Media.tsx';
+import { PreferenceForm } from './Settings.tsx';
 
-export function Duplicates({ onChange }: { onChange: () => Promise<void> }) {
+export function Duplicates({ state, onChange }: { state: State; onChange: () => Promise<void> }) {
   const [reviews, setReviews] = useState<Review[] | null>(null);
   const [hidden, setHidden] = useState<PublicMemory[]>([]);
   const [error, setError] = useState('');
@@ -17,7 +18,7 @@ export function Duplicates({ onChange }: { onChange: () => Promise<void> }) {
       setError((e as Error).message);
     }
   }, []);
-  useEffect(() => { void load(); }, [load]);
+  useEffect(() => { void load(); }, [load, state.reviews]);
 
   async function act(url: string, body?: object) {
     try {
@@ -35,6 +36,9 @@ export function Duplicates({ onChange }: { onChange: () => Promise<void> }) {
       <h1>Doublons</h1>
       {error && <p className="alert" role="alert">{error}</p>}
       {!review && <p>Aucun doublon à vérifier.</p>}
+      {state.preference === null && state.doublonsTexte > 0 && (
+        <section className="card"><PreferenceForm state={state} onChange={onChange} /></section>
+      )}
       {review && (
         <section>
           <p>{review.raison}. Encore {plural(reviews.length, 'groupe')} à vérifier.</p>

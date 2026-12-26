@@ -76,3 +76,6 @@ figcaption { margin: .4rem 0; font-size: .9rem; }
 .discarded img { width: 100%; border-radius: 4px; }
 details { margin-top: 1.5rem; }
 summary { cursor: pointer; }
+.card fieldset { border: 0; padding: 0; margin: 0 0 1rem; }
+.card legend { font-weight: 600; padding: 0; margin-bottom: .4rem; }
+.card + .alert { margin-top: 0; }

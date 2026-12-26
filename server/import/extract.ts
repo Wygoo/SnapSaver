@@ -122,11 +122,11 @@ async function store(scan: Scan, item: ScannedMemory, match: Match, db: Db, libr
   const place = async (from: string, to: string) => { await rename(from, to); placed.push(to); };
 
   try {
-    const mainSha = await hashTo(await scan.open(item.main), createWriteStream(temp.main));
+    const mainSha = await hashTo(await scan.open(item.main), createWriteStream(temp.main, { flush: true }));
     let overlaySha: string | null = null;
     let overlayFile: string | null = null;
     if (item.overlay) {
-      overlaySha = await hashTo(await scan.open(item.overlay), createWriteStream(temp.overlay));
+      overlaySha = await hashTo(await scan.open(item.overlay), createWriteStream(temp.overlay, { flush: true }));
       overlayFile = `${name}.${await overlayFormat(temp.overlay)}`;
     }
     const video = item.kind === 'video' ? await probe(temp.main) : null;

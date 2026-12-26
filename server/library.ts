@@ -1,6 +1,6 @@
 // Les dossiers de la bibliothèque.
 import { mkdirSync } from 'node:fs';
-import { rm } from 'node:fs/promises';
+import { readdir, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 
 export function openLibrary(root: string) {
@@ -18,6 +18,7 @@ export function openLibrary(root: string) {
 export type Library = ReturnType<typeof openLibrary>;
 
 export async function clearTemp(library: Library) {
-  await rm(library.temp, { recursive: true, force: true });
-  mkdirSync(library.temp, { recursive: true });
+  // Après une fermeture brutale, FFmpeg peut encore tenir un fichier : il sera effacé la fois suivante.
+  const names = await readdir(library.temp);
+  await Promise.all(names.map((name) => rm(join(library.temp, name), { recursive: true, force: true }).catch(() => {})));
 }

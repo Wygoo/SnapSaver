@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createApp, type PublicMemory } from '../server/app.ts';
 import type { ImportReport } from '../server/import/extract.ts';
+import { openDb } from '../server/db.ts';
 import { probe } from '../server/media/ffmpeg.ts';
 import { history, jpg, main, over, overlay, tempDir, video, writeZip, type FakeFile } from './fixtures.ts';
 
@@ -14,7 +15,7 @@ let importFinished: Server['importFinished'];
 
 async function start(convert = false) {
   ({ app, importFinished } = await createApp({
-    library: join(temp.dir, 'bibliotheque'), defaultFolder: temp.dir, port: 4321, convert,
+    library: join(temp.dir, 'bibliotheque'), defaultFolder: temp.dir, port: 4321, convert, retryDelay: 10,
   }));
 }
 const zip = (name: string, files: FakeFile[]) => writeZip(join(temp.dir, name), files);
@@ -136,6 +137,98 @@ describe('conversion', () => {
     expect(untouched).toBe(true);
     const part = await app.inject({ url: '/fichiers/media/1', headers: { host, range: 'bytes=0-9' } });
     expect([part.statusCode, part.rawPayload.length]).toEqual([206, 10]);
+  });
+});
+
+describe('interruptions pendant la conversion', () => {
+  const state = async () => (await list()).map((m) => m.conversion);
+  const media = (name: string) => join(temp.dir, 'bibliotheque', 'medias', name);
+
+  it('reprend une conversion coupée par la fermeture, sans perdre l’original', async () => {
+    await zip('a.zip', [main(1, video('libx265', true, 'red', 20), '2024-01-01 10:00:00', 'mp4')]);
+    await importAll();
+    const original = files('medias');
+    await app.close();
+    await start(true);
+    await expect.poll(() => files('temp').length, { interval: 5, timeout: 10_000 }).toBe(1);
+    await app.close();
+    expect(files('medias')).toEqual(original);
+    expect(files('temp')).toEqual([]);
+    await start(true);
+    await expect.poll(state, { timeout: 20_000 }).toEqual(['faite']);
+    await expect.poll(() => files('medias').length).toBe(1);
+    expect(files('medias')).not.toEqual(original);
+  });
+
+  it('finit le ménage après une coupure, sans jamais toucher à un fichier utilisé', async () => {
+    await zip('a.zip', [main(1, await jpg('red'))]);
+    await importAll();
+    const [used] = files('medias');
+    await app.close();
+    writeFileSync(media('reste.mp4'), 'x');
+    writeFileSync(media('inconnu.mp4'), 'x');
+    const db = openDb(join(temp.dir, 'bibliotheque', 'memories.db'));
+    db.planCleanup('reste.mp4');
+    db.planCleanup(used!);
+    db.close();
+    await start(true);
+    await expect.poll(() => files('medias').sort()).toEqual([used, 'inconnu.mp4'].sort());
+  });
+
+  it('réessaie, puis signale un échec en gardant l’original', async () => {
+    await zip('a.zip', [main(1, video('libx265'), '2024-01-01 10:00:00', 'mp4')]);
+    await importAll();
+    const [name] = files('medias');
+    await app.close();
+    const good = readFileSync(media(name!));
+    writeFileSync(media(name!), 'abîmé');
+    await start(true);
+    await expect.poll(state, { timeout: 10_000 }).toEqual(['echec']);
+    expect(files('medias')).toEqual([name]);
+    writeFileSync(media(name!), good);
+    await api('POST', '/api/conversion/reessayer');
+    await expect.poll(state, { timeout: 10_000 }).toEqual(['faite']);
+  });
+});
+
+describe('préférence avec ou sans textes', () => {
+  const day = (n: number) => `2024-01-0${n} 10:00:00`;
+  const reviews = async () => (await api<unknown[]>('GET', '/api/doublons')).body.length;
+  const choose = async (doublonsTexte: string) => api<{ regles: number }>('POST', '/api/preferences', { doublonsTexte });
+  beforeEach(async () => {
+    const [red, green] = await Promise.all([jpg('red'), jpg('green')]);
+    await zip('a.zip', [
+      main(1, red, day(1)), main(2, red, day(2)), over(2, await overlay('blue'), day(2)),
+      // Deux textes différents : jamais réglé automatiquement.
+      main(3, green, day(3)), over(3, await overlay('blue'), day(3)), main(4, green, day(4)), over(4, await overlay('white'), day(4)),
+    ]);
+  });
+
+  it('demande tant que rien n’est choisi, puis règle les doublons en attente', async () => {
+    await importAll();
+    expect((await api('GET', '/api/etat')).body).toMatchObject({ preference: null, reviews: 2, doublonsTexte: 1 });
+    expect((await choose('demander')).body.regles).toBe(0);
+    expect((await choose('n’importe quoi')).status).toBe(400);
+    expect((await choose('avec')).body.regles).toBe(1);
+    expect((await list()).map((m) => m.calque)).toEqual([true, true, true]);
+    expect(await reviews()).toBe(1);
+    expect((await api<PublicMemory[]>('GET', '/api/ecartees')).body).toHaveLength(1);
+  });
+
+  it('s’applique toute seule aux imports suivants', async () => {
+    await choose('sans');
+    await importAll();
+    expect((await list()).map((m) => m.calque)).toEqual([true, true, false]);
+    expect(await reviews()).toBe(1);
+  });
+
+  it('avec trois versions, écarte celle sans texte mais laisse choisir entre les deux textes', async () => {
+    const red = await jpg('red');
+    await zip('b.zip', [main(5, red, day(5)), over(5, await overlay('white'), day(5))]);
+    await importAll();
+    expect((await choose('avec')).body.regles).toBe(0);
+    expect(await reviews()).toBe(2);
+    expect((await list()).every((m) => m.calque)).toBe(true);
   });
 });
 

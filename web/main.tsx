@@ -4,9 +4,10 @@ import { get, number, type PublicMemory, type State } from './api.ts';
 import { Duplicates } from './Duplicates.tsx';
 import { Gallery } from './Gallery.tsx';
 import { Import } from './Import.tsx';
+import { Settings } from './Settings.tsx';
 import './style.css';
 
-type Page = 'galerie' | 'doublons' | 'import';
+type Page = 'galerie' | 'doublons' | 'import' | 'parametres';
 
 function App() {
   const [state, setState] = useState<State | null>(null);
@@ -49,8 +50,9 @@ function App() {
       <header>
         <nav aria-label="Pages">
           {tab('galerie', 'Galerie')}
-          {tab('doublons', 'Doublons', state.reviews)}
+          {state.reviews > 0 && tab('doublons', 'Doublons', state.reviews)}
           {tab('import', 'Importer')}
+          {tab('parametres', 'Paramètres')}
         </nav>
         {waiting > 0 && (
           <span className="status" title="La galerie reste utilisable pendant ce temps">
@@ -60,7 +62,8 @@ function App() {
       </header>
       {error && <p className="alert" role="alert">{error}</p>}
       {current === 'galerie' && <Gallery memories={memories} onImport={() => setPage('import')} />}
-      {current === 'doublons' && <Duplicates onChange={refreshState} />}
+      {current === 'doublons' && <Duplicates state={state} onChange={refreshState} />}
+      {current === 'parametres' && <Settings state={state} onChange={refreshState} onOpen={() => setPage('doublons')} />}
       {current === 'import' && <Import state={state} onChange={refreshState} onDone={setPage} />}
     </>
   );

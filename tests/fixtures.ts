@@ -19,12 +19,12 @@ export const jpg = (color: string) =>
 export const overlay = (color: string, format: 'png' | 'webp' = 'webp') =>
   sharp({ create: { width: 45, height: 80, channels: 4, background: color } }).toFormat(format, { lossless: true }).toBuffer();
 
-export function video(codec: 'libx264' | 'libx265', audio = true, color = 'red') {
+export function video(codec: 'libx264' | 'libx265', audio = true, color = 'red', seconds = 1) {
   const { dir, remove } = tempDir();
   try {
     const file = join(dir, 'v.mp4');
-    execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', `color=${color}:s=96x160:r=15:d=1`,
-      ...(audio ? ['-f', 'lavfi', '-i', 'sine=d=1', '-c:a', 'aac'] : []),
+    execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', `color=${color}:s=96x160:r=15:d=${seconds}`,
+      ...(audio ? ['-f', 'lavfi', '-i', `sine=d=${seconds}`, '-c:a', 'aac'] : []),
       '-c:v', codec, ...(codec === 'libx265' ? ['-x265-params', 'log-level=error', '-tag:v', 'hvc1'] : []),
       '-pix_fmt', 'yuv420p', file]);
     return readFileSync(file);

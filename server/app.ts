@@ -4,6 +4,7 @@ import { basename, resolve } from 'node:path';
 import fastifyStatic from '@fastify/static';
 import Fastify, { type FastifyReply } from 'fastify';
 import { openDb, type Memory } from './db.ts';
+import { applyPreference, countTextVariants, isPreference, type Preference } from './doublons.ts';
 import { classify } from './import/dedupe.ts';
 import { importScan, summarize, type ImportReport, type Progress } from './import/extract.ts';
 import { missingByDay } from './import/match.ts';
@@ -11,7 +12,7 @@ import { listZips, scanZips } from './import/scan.ts';
 import { clearTemp, openLibrary } from './library.ts';
 import { Converter } from './media/convert.ts';
 
-export interface Options { library: string; web?: string; defaultFolder: string; port: number; convert?: boolean }
+export interface Options { library: string; web?: string; defaultFolder: string; port: number; convert?: boolean; retryDelay?: number }
 
 interface ImportState { enCours: boolean; progres: Progress | null; rapport: ImportReport | null; erreur: string | null }
 
@@ -28,9 +29,10 @@ export async function createApp(options: Options) {
   const library = openLibrary(options.library);
   await clearTemp(library);
   const db = openDb(library.database);
-  const converter = new Converter(db, library);
+  const converter = new Converter(db, library, options.retryDelay);
   const state: ImportState = { enCours: false, progres: null, rapport: null, erreur: null };
   let importing: Promise<void> | null = null;
+  applyPreference(db); // au cas où l'app aurait été coupée juste après un import
 
   const app = Fastify({ bodyLimit: 1_000_000, forceCloseConnections: true });
 
@@ -73,6 +75,7 @@ export async function createApp(options: Options) {
 
   app.get('/api/etat', async () => ({
     dossierParDefaut: options.defaultFolder, bibliotheque: library.root, import: state, ...db.counts(),
+    preference: db.setting('doublonsTexte') as Preference | null, doublonsTexte: countTextVariants(db),
   }));
   app.get<{ Querystring: { dossier?: string } }>('/api/zips', async (request) =>
     (await selectedZips({ dossier: request.query.dossier })).map((zip) => basename(zip)));
@@ -101,6 +104,7 @@ export async function createApp(options: Options) {
         const scan = await scanZips(zips);
         try {
           state.rapport = await importScan(scan, db, library, (progres) => { state.progres = progres; });
+          applyPreference(db);
         } finally {
           scan.close();
         }
@@ -126,6 +130,14 @@ export async function createApp(options: Options) {
     db.retryFailedConversions();
     if (options.convert !== false) converter.start();
     return { ok: true };
+  });
+
+  app.post<{ Body: { doublonsTexte?: unknown } }>('/api/preferences', async (request) => {
+    const preference = request.body?.doublonsTexte;
+    if (!isPreference(preference)) throw new UserError('Préférence inconnue.');
+    db.saveSetting('doublonsTexte', preference);
+    // Pendant un import, la préférence est appliquée à la fin.
+    return { regles: state.enCours ? 0 : applyPreference(db) };
   });
 
   app.get('/api/doublons', async () => db.openReviews().map((review) => ({

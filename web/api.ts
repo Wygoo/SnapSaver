@@ -1,7 +1,8 @@
 import type { PublicMemory } from '../server/app.ts';
+import type { Preference } from '../server/doublons.ts';
 import type { ImportReport, Progress, Summary } from '../server/import/extract.ts';
 
-export type { PublicMemory, ImportReport };
+export type { PublicMemory, ImportReport, Preference };
 export type Analysis = Summary & { ignores: string[] };
 export interface State {
   dossierParDefaut: string;
@@ -12,6 +13,10 @@ export interface State {
   merged: number;
   sources: number;
   reviews: number;
+  /** null tant que l'utilisateur n'a pas choisi. */
+  preference: Preference | null;
+  /** Doublons en attente qui opposent une version avec textes et une sans. */
+  doublonsTexte: number;
   conversion: Partial<Record<PublicMemory['conversion'], number>>;
 }
 export interface Review { id: number; raison: string; memories: PublicMemory[] }

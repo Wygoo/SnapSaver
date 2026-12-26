@@ -102,7 +102,15 @@ CREATE TABLE IF NOT EXISTS history (
   lat     REAL,
   lon     REAL,
   PRIMARY KEY (takenAt, kind, rank)
-);`;
+);
+
+CREATE TABLE IF NOT EXISTS settings (
+  name  TEXT PRIMARY KEY,
+  value TEXT NOT NULL
+);
+
+-- Fichiers vidéo à effacer. Noté avant d'agir, pour finir le ménage même après une coupure.
+CREATE TABLE IF NOT EXISTS cleanup (file TEXT PRIMARY KEY);`;
 
 export type Db = ReturnType<typeof openDb>;
 
@@ -180,6 +188,8 @@ export function openDb(path: string) {
     reviewMemories: (reviewId: number) =>
       all<Memory>(`SELECT m.* FROM memories m JOIN reviewItems i ON i.memoryId = m.id
                    WHERE i.reviewId = ? ORDER BY m.takenAt, m.id`, reviewId),
+    removeFromReview: (reviewId: number, memoryId: number) =>
+      run('DELETE FROM reviewItems WHERE reviewId = ? AND memoryId = ?', reviewId, memoryId),
     resolveReview: (id: number) => run('UPDATE reviews SET resolved = 1 WHERE id = ?', id),
 
     saveHistory(rows: HistoryRow[]) {
@@ -195,8 +205,20 @@ export function openDb(path: string) {
 
     pendingConversions: () =>
       all<Memory>(`SELECT * FROM memories WHERE convertState = 'attente' ORDER BY status, takenAt DESC`),
-    conversionDone: (id: number, mainFile: string) =>
-      run(`UPDATE memories SET mainFile = ?, convertState = 'faite', convertError = NULL WHERE id = ?`, mainFile, id),
+    /** Remplace l'original par la version convertie, en une seule opération. */
+    conversionDone: (id: number, mainFile: string) => transaction(() => {
+      run('INSERT OR IGNORE INTO cleanup SELECT mainFile FROM memories WHERE id = ?', id);
+      run(`UPDATE memories SET mainFile = ?, convertState = 'faite', convertError = NULL WHERE id = ?`, mainFile, id);
+      run('DELETE FROM cleanup WHERE file = ?', mainFile);
+    }),
+    planCleanup: (file: string) => run('INSERT OR IGNORE INTO cleanup VALUES (?)', file),
+    cleanupDone: (file: string) => run('DELETE FROM cleanup WHERE file = ?', file),
+    /** Ne propose jamais un fichier encore utilisé par une memory. */
+    filesToClean: () =>
+      all<{ file: string }>('SELECT file FROM cleanup WHERE file NOT IN (SELECT mainFile FROM memories)').map((r) => r.file),
+
+    setting: (name: string) => get<{ value: string }>('SELECT value FROM settings WHERE name = ?', name)?.value ?? null,
+    saveSetting: (name: string, value: string) => run('INSERT OR REPLACE INTO settings VALUES (?, ?)', name, value),
     conversionFailed: (id: number, error: string) =>
       run(`UPDATE memories SET convertState = 'echec', convertError = ? WHERE id = ?`, error, id),
     retryFailedConversions: () =>
