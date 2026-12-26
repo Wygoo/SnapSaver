@@ -1,0 +1,97 @@
+import { useVirtualizer } from '@tanstack/react-virtual';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { clock, fullDate, monthLabel, plural, type PublicMemory } from './api.ts';
+import { Viewer } from './Viewer.tsx';
+
+type Row = { type: 'mois'; label: string; count: number } | { type: 'photos'; start: number; items: PublicMemory[] };
+const GAP = 4;
+const MIN_WIDTH = 150;
+const HEADER = 60;
+
+function useWidth() {
+  const ref = useRef<HTMLDivElement>(null);
+  const [width, setWidth] = useState(0);
+  useLayoutEffect(() => {
+    const observer = new ResizeObserver(([entry]) => setWidth(entry!.contentRect.width));
+    observer.observe(ref.current!);
+    return () => observer.disconnect();
+  }, []);
+  return [ref, width] as const;
+}
+
+export function Gallery({ memories, onImport }: { memories: PublicMemory[]; onImport: () => void }) {
+  const [scroller, width] = useWidth();
+  const [opened, setOpened] = useState<number | null>(null);
+  const columns = Math.max(2, Math.floor((width + GAP) / (MIN_WIDTH + GAP)));
+  const cell = (width - GAP * (columns - 1)) / columns;
+  const rowHeight = (cell * 16) / 9 + GAP;
+
+  const { rows, years } = useMemo(() => {
+    const rows: Row[] = [];
+    const years: { year: number; row: number }[] = [];
+    for (let i = 0; i < memories.length;) {
+      const label = monthLabel(memories[i]!.date);
+      let end = i;
+      while (end < memories.length && monthLabel(memories[end]!.date) === label) end++;
+      const year = new Date(memories[i]!.date).getFullYear();
+      if (years.at(-1)?.year !== year) years.push({ year, row: rows.length });
+      rows.push({ type: 'mois', label, count: end - i });
+      for (; i < end; i += columns) rows.push({ type: 'photos', start: i, items: memories.slice(i, Math.min(i + columns, end)) });
+      i = end;
+    }
+    return { rows, years };
+  }, [memories, columns]);
+
+  const virtual = useVirtualizer({
+    count: rows.length,
+    getScrollElement: () => scroller.current,
+    estimateSize: (i) => (rows[i]!.type === 'mois' ? HEADER : rowHeight),
+    overscan: 3,
+  });
+  useEffect(() => { virtual.measure(); }, [virtual, rowHeight, rows]);
+
+  const close = useCallback(() => setOpened(null), []);
+  const visible = virtual.getVirtualItems();
+  const top = virtual.scrollOffset ?? 0;
+  const firstRow = visible.find((v) => v.end > top)?.index ?? 0;
+  const currentYear = years.findLast((y) => y.row <= firstRow)?.year;
+
+  return (
+    <div className="gallery">
+      <div className="scroller" ref={scroller} tabIndex={-1}>
+        {memories.length === 0 && (
+          <div className="center"><p>Ta galerie est vide.</p><button className="primary" onClick={onImport}>Importer mes memories</button></div>
+        )}
+        <div style={{ height: virtual.getTotalSize(), position: 'relative' }}>
+          {width > 0 && visible.map((item) => {
+            const row = rows[item.index]!;
+            const style = { transform: `translateY(${item.start}px)`, height: item.size };
+            if (row.type === 'mois') {
+              return <h2 key={item.key} className="line month" style={style}>{row.label} <small>{plural(row.count, 'memory', 'memories')}</small></h2>;
+            }
+            return (
+              <div key={item.key} className="line photos" style={{ ...style, gap: GAP }}>
+                {row.items.map((m, i) => (
+                  <button key={m.id} className="thumb" style={{ width: cell, height: item.size - GAP }}
+                    aria-label={`${m.type === 'video' ? 'Vidéo' : 'Photo'} du ${fullDate(m.date)}`} onClick={() => setOpened(row.start + i)}>
+                    <img src={`/fichiers/miniature/${m.id}`} alt="" decoding="async" />
+                    {m.duree !== null && <span className="duration">{clock(m.duree)}</span>}
+                  </button>
+                ))}
+              </div>
+            );
+          })}
+        </div>
+      </div>
+      <nav className="years" aria-label="Années">
+        {years.map((y) => (
+          <button key={y.year} aria-current={y.year === currentYear ? 'true' : undefined}
+            onClick={() => virtual.scrollToIndex(y.row, { align: 'start' })}>{y.year}</button>
+        ))}
+      </nav>
+      {opened !== null && memories[opened] && (
+        <Viewer memories={memories} index={opened} onMove={setOpened} onClose={close} />
+      )}
+    </div>
+  );
+}

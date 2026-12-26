@@ -1,0 +1,16 @@
+node_modules/
+dist/
+*.log
+.env
+# Jamais de données personnelles dans le dépôt
+bibliotheque/
+*.zip
+*.db
+*.db-*
+*.sqlite
+*.jpg
+*.jpeg
+*.mp4
+*.webp
+memories_history.json
+.claude/
