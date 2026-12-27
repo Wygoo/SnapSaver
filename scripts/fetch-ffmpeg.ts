@@ -1,4 +1,5 @@
 // Downloads the FFmpeg programs shipped with the app, for the current system: `npm run ffmpeg`.
+// Another processor can be asked for: `npm run ffmpeg -- arm64`.
 // Versions and checksums are fixed: a file that changed on the server is refused.
 import { createHash } from 'node:crypto';
 import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -27,8 +28,9 @@ const FILES: Record<string, [name: string, output: string, sha256: string][]> = 
   ],
 };
 
-const files = FILES[`${process.platform}-${process.arch}`];
-if (!files) throw new Error(`No FFmpeg for ${process.platform}-${process.arch}`);
+const system = `${process.platform}-${process.argv[2] ?? process.arch}`;
+const files = FILES[system];
+if (!files) throw new Error(`No FFmpeg for ${system}`);
 const vendor = join(import.meta.dirname, '..', 'vendor');
 const folder = join(vendor, 'ffmpeg');
 mkdirSync(folder, { recursive: true });

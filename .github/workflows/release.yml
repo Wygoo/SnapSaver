@@ -11,11 +11,10 @@ jobs:
   build:
     strategy:
       matrix:
-        # sharp and FFmpeg are different on each system, so each one makes its own installer.
         include:
           - { os: windows-latest, name: windows }
-          - { os: macos-15, name: mac-arm64 }
-          - { os: macos-15-intel, name: mac-x64 }
+          # Makes both Mac versions: GitHub often has no Mac with an Apple chip available, and gives up after 15 minutes.
+          - { os: macos-15-intel, name: mac }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 40
     steps:
@@ -37,6 +36,29 @@ jobs:
           npm test
       - run: npm run package
         env: { CSC_IDENTITY_AUTO_DISCOVERY: 'false' }
+      - name: Mac version for Apple chips
+        if: runner.os == 'macOS'
+        env: { CSC_IDENTITY_AUTO_DISCOVERY: 'false' }
+        run: |
+          npm run ffmpeg -- arm64
+          bash scripts/use-arch.sh darwin x64 arm64
+          npx electron-builder --arm64 --publish never
+      - name: Each Mac app only holds programs for its processor, and is signed
+        if: runner.os == 'macOS'
+        run: |
+          check() {
+            local app="$1/SnapSaver.app" count=0
+            while IFS= read -r file; do
+              count=$((count + 1))
+              [ "$(lipo -archs "$file")" = "$2" ] || { echo "$file is not for $2"; exit 1; }
+            done < <(find "$app/Contents/MacOS" "$app/Contents/Resources" -type f \( -name SnapSaver -o -name ffmpeg -o -name ffprobe -o -name '*.node' -o -name '*.dylib' \))
+            [ "$count" -ge 5 ] || { echo "Only $count programs in $app"; exit 1; }
+            codesign --verify --deep --strict "$app"
+            echo "$app: $count programs for $2"
+          }
+          check release/mac x86_64
+          check release/mac-arm64 arm64
+          ls release/SnapSaver-Mac-x64.dmg release/SnapSaver-Mac-arm64.dmg
       - uses: actions/upload-artifact@v7
         with:
           name: ${{ matrix.name }}

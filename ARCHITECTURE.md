@@ -244,7 +244,7 @@ Things to know before touching them:
 
 - `npm run desktop` opens the app without installing it. `npm run package` makes the installer of the current system in `release/`.
 - The app opens the library remembered in the profile: never the real one for a test.
-- To publish: `npm version patch` (or `minor`) changes `package.json` and makes the tag, then `git push --follow-tags`. GitHub makes the three installers and publishes them together; installed apps then offer the update. **Ask the user first: it reaches everybody.**
+- To publish: `npm version patch` (or `minor`) changes `package.json` and makes the tag, then `git push --follow-tags`. GitHub makes the three installers (both Mac ones on an Intel machine, so the tests never run on an Apple chip) and publishes them together; installed apps then offer the update. **Ask the user first: it reaches everybody.**
 - To try the installers without publishing, push to the `installers` branch (`git push origin main:installers`), or start the "Installers" workflow by hand on GitHub. The files are at the bottom of the page of the run.
 - The download page is `docs/index.html`. File names carry no version, so its links always give the latest one.
 - Linux was set aside by the user.
