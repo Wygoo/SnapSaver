@@ -1,5 +1,7 @@
 // The whole database lives here: a single SQLite file, and all of the project's SQL.
+import { rmSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
+import { UserError } from './errors.ts';
 
 export type Kind = 'photo' | 'video';
 /** Why two memories may be duplicates. */
@@ -44,6 +46,7 @@ export type NewMemory = Omit<Memory, 'id' | 'status' | 'convertError'>;
 
 export interface HistoryRow { takenAt: string; kind: Kind; lat: number | null; lon: number | null }
 
+/** Version 1 of the database. Never edit it: libraries already exist. Add a migration instead. */
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS memories (
   id           INTEGER PRIMARY KEY,
@@ -115,15 +118,50 @@ CREATE TABLE IF NOT EXISTS settings (
 -- Files to remove, relative to the library. Written down before acting, so that the cleanup survives a crash.
 CREATE TABLE IF NOT EXISTS cleanup (file TEXT PRIMARY KEY);`;
 
+/**
+ * Changes made to the schema since version 1, oldest first. Only ever add to the end.
+ * A new library goes through all of them too, so there is a single way to reach the latest version.
+ */
+const MIGRATIONS: string[] = [];
+
+/** Brings the database to the latest version, all or nothing, after a copy of it when it already holds something. */
+function migrate(sql: DatabaseSync, path: string, migrations: string[]) {
+  const { user_version: found } = sql.prepare('PRAGMA user_version').get() as { user_version: number };
+  const latest = migrations.length + 1;
+  if (found > latest) throw new UserError('Cette bibliothèque vient d’une version plus récente de l’application. Mets l’application à jour.');
+  if (found === latest) return;
+  // Version 0 is either a new file or a library made before versions existed.
+  const exists = sql.prepare(`SELECT 1 FROM sqlite_master WHERE name = 'memories'`).get() !== undefined;
+  if (exists && latest > 1) {
+    const backup = `${path}.v${Math.max(found, 1)}.bak`;
+    rmSync(backup, { force: true });
+    sql.prepare('VACUUM INTO ?').run(backup);
+  }
+  sql.exec('BEGIN IMMEDIATE');
+  try {
+    if (found === 0) sql.exec(SCHEMA);
+    for (const step of migrations.slice(Math.max(found, 1) - 1)) sql.exec(step);
+    sql.exec(`PRAGMA user_version = ${latest}; COMMIT`);
+  } catch (error) {
+    sql.exec('ROLLBACK');
+    throw error;
+  }
+}
+
 /** Files are recorded relative to the library, always with a forward slash. */
 export const mediaPath = (file: string) => `media/${file}`;
 
 export type Db = ReturnType<typeof openDb>;
 
-export function openDb(path: string) {
+export function openDb(path: string, migrations = MIGRATIONS) {
   const sql = new DatabaseSync(path);
   sql.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;');
-  sql.exec(SCHEMA);
+  try {
+    migrate(sql, path, migrations);
+  } catch (error) {
+    sql.close();
+    throw error;
+  }
 
   const all = <T>(query: string, ...args: (string | number | null)[]) => sql.prepare(query).all(...args) as T[];
   const get = <T>(query: string, ...args: (string | number | null)[]) => sql.prepare(query).get(...args) as T | undefined;

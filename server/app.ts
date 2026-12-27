@@ -4,7 +4,7 @@ import { constants, copyFile, writeFile } from 'node:fs/promises';
 import { basename, extname, join } from 'node:path';
 import fastifyStatic from '@fastify/static';
 import Fastify, { type FastifyReply } from 'fastify';
-import { openDb, type Memory } from './db.ts';
+import { openDb, type Db, type Memory } from './db.ts';
 import { UserError, userMessage } from './errors.ts';
 import { applyPreferences, countPending, isPreference, readPreferences } from './preferences.ts';
 import { classify } from './import/dedupe.ts';
@@ -12,14 +12,15 @@ import { describeDeleted, findDeleted, importScan, summarize, type ImportReport,
 import { missingByDay } from './import/match.ts';
 import { Previews } from './import/preview.ts';
 import { knownParts, listZips, scanZips, summarizeZip } from './import/scan.ts';
-import { clearTemp, openLibrary, removeFiles } from './library.ts';
+import { clearTemp, lockLibrary, openLibrary, removeFiles } from './library.ts';
 import { Converter } from './media/convert.ts';
 import { mergePhoto } from './media/thumbs.ts';
 import { pickFolder, type PickFolder, type PickRequest } from './pickFolder.ts';
 import { placeName } from './places.ts';
 import { reveal, type Reveal } from './reveal.ts';
+import type { Updater } from './updates.ts';
 
-export interface Options { library: string; web?: string; defaultFolder: string; port: number; convert?: boolean; retryDelay?: number; pickFolder?: PickFolder; reveal?: Reveal }
+export interface Options { library: string; web?: string; defaultFolder: string; port: number; convert?: boolean; retryDelay?: number; pickFolder?: PickFolder; reveal?: Reveal; updater?: Updater }
 
 interface ImportState { running: boolean; progress: Progress | null; report: ImportReport | null; error: string | null }
 
@@ -39,8 +40,15 @@ function fileDate(takenAt: string) {
 
 export async function createApp(options: Options) {
   const library = openLibrary(options.library);
-  await clearTemp(library);
-  const db = openDb(library.database);
+  const unlock = lockLibrary(library);
+  let db: Db;
+  try {
+    await clearTemp(library);
+    db = openDb(library.database);
+  } catch (error) {
+    unlock();
+    throw error;
+  }
   const converter = new Converter(db, library, options.retryDelay);
   const previews = new Previews(library);
   const state: ImportState = { running: false, progress: null, report: null, error: null };
@@ -94,8 +102,15 @@ export async function createApp(options: Options) {
   app.get('/api/state', async () => ({
     importFolder: importFolder(), library: library.root, import: state, ...db.counts(),
     preferences: readPreferences(db), pendingDuplicates: countPending(db),
+    desktop: options.updater ? { version: options.updater.version, update: options.updater.status() } : null,
   }));
-  /** Opens the Windows dialog on this PC. Answers once the user has chosen or cancelled. */
+  app.post('/api/update', async () => {
+    if (!options.updater) throw new UserError('Cette version ne se met pas à jour toute seule.');
+    if (state.running) throw new UserError('Un import est en cours. Attends qu’il soit terminé.');
+    options.updater.install();
+    return { ok: true };
+  });
+  /** Opens the folder dialog on this PC. Answers once the user has chosen or cancelled. */
   async function askFolder(request: PickRequest) {
     if (picking) throw new UserError('La fenêtre est déjà ouverte : regarde derrière les autres fenêtres.');
     picking = new AbortController();
@@ -276,7 +291,8 @@ export async function createApp(options: Options) {
     picking?.abort();
     await converter.stop();
     db.close();
+    unlock();
   });
   if (options.convert !== false) converter.start();
-  return { app, importFinished: async () => { await importing; } };
+  return { app, importFinished: async () => { await importing; }, isImporting: () => state.running };
 }

@@ -2,7 +2,9 @@
 import { mkdirSync } from 'node:fs';
 import { readdir, rm } from 'node:fs/promises';
 import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import type { Db } from './db.ts';
+import { UserError } from './errors.ts';
 
 export function openLibrary(root: string) {
   const dirs = {
@@ -15,6 +17,21 @@ export function openLibrary(root: string) {
   };
   for (const dir of Object.values(dirs)) mkdirSync(dir, { recursive: true });
   return { ...dirs, database: join(root, 'memories.db') };
+}
+
+/**
+ * Two apps on the same library would delete each other's files. SQLite holds the lock, so that
+ * the system releases it even after a crash. Returns the function that releases it.
+ */
+export function lockLibrary(library: Library) {
+  const lock = new DatabaseSync(join(library.root, 'lock.db'));
+  try {
+    lock.exec('BEGIN EXCLUSIVE');
+  } catch {
+    lock.close();
+    throw new UserError('Cette bibliothèque est déjà ouverte dans une autre fenêtre de l’application. Ferme-la d’abord.');
+  }
+  return () => lock.close();
 }
 export type Library = ReturnType<typeof openLibrary>;
 

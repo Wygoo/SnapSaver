@@ -1,4 +1,5 @@
 import type { PublicMemory } from '../server/app.ts';
+import type { UpdateStatus } from '../server/updates.ts';
 import type { ZipSummary } from '../server/import/scan.ts';
 import type { Reason } from '../server/db.ts';
 import type { DuplicateKind, PreferenceName, Preferences } from '../server/preferences.ts';
@@ -19,13 +20,15 @@ export interface State {
   preferences: Preferences;
   /** Groups to check that each preference could settle. */
   pendingDuplicates: Record<DuplicateKind, number>;
+  /** Only in the installed app. */
+  desktop: { version: string; update: UpdateStatus | null } | null;
   conversion: Partial<Record<PublicMemory['conversion'], number>>;
 }
 export interface Review { id: number; reason: Reason; memories: PublicMemory[] }
 
 async function call<T>(url: string, init?: RequestInit): Promise<T> {
   const response = await fetch(url, init).catch(() => {
-    throw new Error('L’application ne répond plus. Relance-la depuis le terminal.');
+    throw new Error('L’application ne répond plus. Ferme-la, puis ouvre-la à nouveau.');
   });
   const body = await response.json().catch(() => ({ error: undefined }));
   if (!response.ok) throw new Error(body.error ?? 'Une erreur inattendue est survenue.');

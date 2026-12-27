@@ -7,9 +7,9 @@ import { UserError } from './errors.ts';
 export type PickRequest = { purpose: 'zips'; start: string } | { purpose: 'save' };
 export type PickFolder = (request: PickRequest, signal: AbortSignal) => Promise<string | null>;
 
-export const pickFolder: PickFolder = (request, signal) => new Promise((resolve, reject) => {
+/** `script`: the path of pickFolder.ps1, which PowerShell must be able to read. */
+export const windowsPicker = (script: string): PickFolder => (request, signal) => new Promise((resolve, reject) => {
   if (process.platform !== 'win32') return reject(new UserError('Le choix du dossier ne marche que sous Windows.'));
-  const script = fileURLToPath(new URL('./pickFolder.ps1', import.meta.url));
   const options = request.purpose === 'zips'
     ? { PICK_START: request.start, PICK_TITLE: 'Ouvre le dossier qui contient tes zips', PICK_FILES: 'Zips (*.zip)', PICK_NAME: 'Ce dossier', PICK_BUTTON: 'Choisir ce dossier' }
     : { PICK_START: '', PICK_TITLE: 'Choisis où enregistrer', PICK_FILES: '', PICK_NAME: '', PICK_BUTTON: 'Enregistrer ici' };
@@ -22,3 +22,5 @@ export const pickFolder: PickFolder = (request, signal) => new Promise((resolve,
     } else resolve(output.trim() || null);
   });
 });
+
+export const pickFolder = windowsPicker(fileURLToPath(new URL('./pickFolder.ps1', import.meta.url)));

@@ -1,0 +1,31 @@
+# How the installers are made: `npm run package`. Everything goes to release/.
+appId: io.github.wygoo.snapsaver
+productName: SnapSaver
+directories: { output: release, buildResources: desktop }
+files: [out/**, dist/**, package.json]
+# Other programs, and the native library of sharp, cannot be read from inside the archive.
+asarUnpack: ['node_modules/sharp/**', 'node_modules/@img/**']
+extraResources:
+  - { from: vendor/ffmpeg, to: ffmpeg }
+  - { from: server/pickFolder.ps1, to: pickFolder.ps1 }
+npmRebuild: false
+electronLanguages: [fr, en-US]
+publish: { provider: github, owner: Wygoo, repo: SnapSaver }
+# File names carry no version, so that the links of the download page never change.
+win:
+  target: [{ target: nsis, arch: [x64] }]
+  artifactName: SnapSaver-Windows.${ext}
+  icon: desktop/icon.png
+nsis:
+  oneClick: true
+  perMachine: false
+  deleteAppDataOnUninstall: false
+mac:
+  target: [dmg]
+  artifactName: SnapSaver-Mac-${arch}.${ext}
+  category: public.app-category.photography
+  icon: desktop/icon.png
+  # No Apple account: a local signature, without which Apple chips refuse to run the app.
+  identity: '-'
+  hardenedRuntime: false
+  notarize: false

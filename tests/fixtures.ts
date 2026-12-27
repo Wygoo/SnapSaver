@@ -23,7 +23,7 @@ export function video(codec: 'libx264' | 'libx265', audio = true, color = 'red',
   const { dir, remove } = tempDir();
   try {
     const file = join(dir, 'v.mp4');
-    execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', `color=${color}:s=96x160:r=15:d=${seconds}`,
+    execFileSync(process.env.FFMPEG_PATH ?? 'ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', `color=${color}:s=96x160:r=15:d=${seconds}`,
       ...(audio ? ['-f', 'lavfi', '-i', `sine=d=${seconds}`, '-c:a', 'aac'] : []),
       '-c:v', codec, ...(codec === 'libx265' ? ['-x265-params', 'log-level=error', '-tag:v', 'hvc1'] : []),
       '-pix_fmt', 'yuv420p', file]);

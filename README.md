@@ -2,7 +2,11 @@
 
 Give it the zips exported by Snapchat: the app puts each photo and video back together with its texts and drawings, then shows them in a gallery. Everything stays on your PC. The interface is in French.
 
-## Run
+## Install
+
+Download the app for Windows or Mac from the [download page](https://wygoo.github.io/SnapSaver/). Nothing else is needed.
+
+## Run from the source
 
 You need [Node 24](https://nodejs.org) or later, and [FFmpeg](https://ffmpeg.org).
 
@@ -39,6 +43,7 @@ Video conversion resumes by itself when the app reopens or the PC wakes up. The 
 | `server/places.ts` | names the nearest town from a local list, without any online service |
 | `server/preferences.ts` | applies your preferences to duplicates |
 | `server/db.ts` | the SQLite database, with all the SQL |
+| `desktop/` | the installed app: window, first launch, updates |
 | `web/` | the React interface |
 
 Town names come from [GeoNames](https://www.geonames.org) (CC BY 4.0), through the `cities.json` package.
@@ -47,4 +52,4 @@ Town names come from [GeoNames](https://www.geonames.org) (CC BY 4.0), through t
 
 ## Develop
 
-`npm test` runs the tests, `npm run types` checks the types. To edit the interface live: `npm run server` and `npm run dev` in two terminals.
+`npm run desktop` opens the desktop app, `npm run package` makes its installer. `npm test` runs the tests, `npm run types` checks the types. To edit the interface live: `npm run server` and `npm run dev` in two terminals.

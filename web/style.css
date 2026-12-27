@@ -25,6 +25,7 @@ button.primary { background: var(--accent); border-color: var(--accent); color: 
   .page p:not(.path, .alert, .notice, .notice-bar), .page .card > ul > li, .confirm p, .window > p { text-align: justify; hyphens: auto; }
 }
 .alert { background: #4a2323; border-radius: 8px; padding: .6rem .9rem; }
+.update { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: .5rem 1rem; padding: .5rem 1rem; background: var(--panel); border-bottom: 1px solid var(--line); }
 
 header { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: .25rem 1rem; padding: .5rem 1rem; border-bottom: 1px solid var(--line); }
 .logo { flex: none; }

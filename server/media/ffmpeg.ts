@@ -1,9 +1,9 @@
-// FFmpeg calls. Paths are configurable so that it can be bundled in the .exe later.
+// FFmpeg calls. The desktop app sets the paths of the copies it ships.
 import { spawn } from 'node:child_process';
 import { constants, setPriority } from 'node:os';
 
-const FFMPEG = process.env.FFMPEG_PATH ?? 'ffmpeg';
-const FFPROBE = process.env.FFPROBE_PATH ?? 'ffprobe';
+const ffmpeg = () => process.env.FFMPEG_PATH ?? 'ffmpeg';
+const ffprobe = () => process.env.FFPROBE_PATH ?? 'ffprobe';
 
 function exec(command: string, args: string[], options: { signal?: AbortSignal; low?: boolean } = {}) {
   return new Promise<Buffer>((resolve, reject) => {
@@ -36,7 +36,7 @@ interface ProbeStream {
 }
 
 export async function probe(file: string): Promise<VideoInfo> {
-  const json = await exec(FFPROBE, ['-v', 'error', '-show_streams', '-show_format', '-of', 'json', file]);
+  const json = await exec(ffprobe(), ['-v', 'error', '-show_streams', '-show_format', '-of', 'json', file]);
   const data = JSON.parse(json.toString('utf8')) as { streams: ProbeStream[]; format: { duration?: string } };
   const video = data.streams.find((s) => s.codec_type === 'video');
   if (!video) throw new Error('Aucune image dans cette vidéo');
@@ -53,10 +53,10 @@ export async function probe(file: string): Promise<VideoInfo> {
 
 /** First frame of the video, already upright. */
 export const firstFrame = (file: string) =>
-  exec(FFMPEG, ['-v', 'error', '-i', file, '-frames:v', '1', '-f', 'image2pipe', '-c:v', 'png', '-']);
+  exec(ffmpeg(), ['-v', 'error', '-i', file, '-frames:v', '1', '-f', 'image2pipe', '-c:v', 'png', '-']);
 
 export const toH264 = (input: string, output: string, signal: AbortSignal) =>
-  exec(FFMPEG, [
+  exec(ffmpeg(), [
     '-v', 'error', '-y', '-i', input, '-map', '0:v:0', '-map', '0:a?', '-map_metadata', '0',
     '-vf', 'scale=trunc(iw/2)*2:trunc(ih/2)*2:out_range=tv,format=yuv420p', '-color_range', 'tv',
     '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '20', '-c:a', 'copy',
@@ -64,7 +64,7 @@ export const toH264 = (input: string, output: string, signal: AbortSignal) =>
   ], { signal, low: true });
 
 export async function checkFfmpeg() {
-  await Promise.all([exec(FFMPEG, ['-version']), exec(FFPROBE, ['-version'])]).catch(() => {
+  await Promise.all([exec(ffmpeg(), ['-version']), exec(ffprobe(), ['-version'])]).catch(() => {
     throw new Error('FFmpeg est introuvable. Installe-le, puis relance l’application.');
   });
 }

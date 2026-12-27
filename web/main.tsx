@@ -6,6 +6,7 @@ import { Gallery } from './Gallery.tsx';
 import { Hint } from './Hint.tsx';
 import { Import } from './Import.tsx';
 import { Settings } from './Settings.tsx';
+import { Update } from './Update.tsx';
 import './style.css';
 
 type Page = 'gallery' | 'duplicates' | 'import' | 'settings';
@@ -63,7 +64,7 @@ function App() {
           <span className="status">
             Conversion des vidéos : {plural(waiting, 'restante')}{' '}
             <Hint side="below" label="À quoi sert la conversion ?"
-              text="Tes vidéos sont préparées pour être lues partout. Ça se fait en arrière-plan : tu peux continuer à utiliser l’app. Si tu la fermes ou si le PC se met en veille, ça reprendra à la réouverture ou au réveil." />
+              text="Tes vidéos sont préparées pour être lues partout. Ça se fait en arrière-plan : tu peux continuer à utiliser l’app. Si tu la fermes ou si l’ordinateur se met en veille, ça reprendra à la réouverture ou au réveil." />
           </span>
         )}
         <button className="tab icon" aria-label="Paramètres" title="Paramètres" aria-current={current === 'settings' ? 'page' : undefined}
@@ -71,6 +72,7 @@ function App() {
         </div>
       </header>
       {error && <p className="alert" role="alert">{error}</p>}
+      {state.desktop?.update && <Update update={state.desktop.update} importing={importing} onChange={refreshState} />}
       {current === 'gallery' && <Gallery memories={memories} onImport={() => setPage('import')} onChange={refreshAll} />}
       {current === 'duplicates' && <Duplicates state={state} onChange={refreshState} />}
       {current === 'settings' && <Settings state={state} onChange={refreshState} onOpen={() => setPage('duplicates')} />}

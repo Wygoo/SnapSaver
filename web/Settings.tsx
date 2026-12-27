@@ -100,6 +100,7 @@ export function Settings({ state, onChange, onOpen }: Props & { onOpen: () => vo
         </p>
         <button onClick={onOpen}>Ouvrir les doublons</button>
       </section>
+      {state.desktop && <p className="muted">SnapSaver, version {state.desktop.version}</p>}
     </main>
   );
 }

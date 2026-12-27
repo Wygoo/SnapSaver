@@ -6,8 +6,8 @@ Written for a Claude session (or a developer) that opens this project for the fi
 
 Snapchat limits free storage, so people export their "memories". The export is a set of zips where each photo or video is separate from its texts and drawings, with approximate dates. The app reads those zips, puts every memory back together and shows them in a gallery.
 
-- **Local only.** A small web server on `127.0.0.1`, opened in a browser. No account, no cloud, no network call.
-- **Today** it is started from a terminal. **Later** it should become a Windows `.exe` for friends who are not technical (section 8).
+- **Local only.** A small web server on `127.0.0.1`, opened in a browser. No account, no cloud. The only network call is the installed app looking for a new version.
+- It runs either from a terminal (`npm start`) or as an installed app for Windows and Mac, made for friends who are not technical (section 9). Both use the same server and interface.
 - The person behind the project is not an expert: explain choices in plain French, and keep the interface simple.
 
 ### Vocabulary
@@ -45,6 +45,7 @@ In the interface, a memory is always called "média". "Souvenirs" only appears w
 | Videos | FFmpeg, external program | probe, first frame, H.264 conversion |
 | Interface | React 19, Vite 8, `@tanstack/react-virtual` | only the visible rows of thousands of memories are drawn |
 | Places | `cities.json` (GeoNames, CC BY 4.0) | offline: positions never leave the PC |
+| Installed app | Electron, `electron-builder`, `electron-updater` | runs Node and shows the web interface: the code stays the same |
 | Tests | Vitest, `yazl` to make fake zips | |
 
 Node removes the types but does not transform the code: imports end in `.ts`, and `enum`, `namespace` and constructor parameter properties are not allowed.
@@ -57,14 +58,23 @@ app/
     index.ts        entry point: reads the environment, starts, stops cleanly
     app.ts          createApp(options): every route, security, import state
     db.ts           the schema and ALL the SQL of the project
-    library.ts      library folders, file removal
+    library.ts      library folders, lock, file removal
     preferences.ts  the preferences, and the duplicates they settle alone
     places.ts       nearest town (regionNames.ts: French names of French regions)
     pickFolder.ts   Windows folder dialog, through pickFolder.ps1 (a file dialog when the zips must be visible)
     reveal.ts       shows a file in the Explorer
+    updates.ts      what the server knows about updates (types only)
     errors.ts       UserError and userMessage(): what the user reads when something fails
     import/  scan.ts  match.ts  dedupe.ts  extract.ts  preview.ts
     media/   ffmpeg.ts  thumbs.ts  convert.ts
+  desktop/
+    main.ts           entry point of the installed app: window, dialogs, clean exit
+    libraryFolder.ts  where the library is, asked on first launch
+    updater.ts        looks for new versions on GitHub, installs them on Windows
+    icon.png          made from web/icon.svg
+  scripts/fetch-ffmpeg.ts   FFmpeg for the installers, with fixed checksums
+  docs/             the download page (GitHub Pages)
+  electron-builder.yml, .github/workflows/release.yml   how installers are made and published
   web/
     main.tsx        header, navigation between pages, polling of /api/state
     Gallery / Import / Duplicates / Settings .tsx      the pages
@@ -75,10 +85,10 @@ app/
     style.css       all the styles
     help/           anonymised screenshots of the Snapchat website
   tests/            harness.ts starts the app on a temporary library, fixtures.ts makes the zips
-  dist/             built interface, not in git
+  dist/ out/ vendor/ release/   built interface, built desktop code, FFmpeg, installers: not in git
 
 bibliotheque/       the library, next to app/ and outside git
-  memories.db  media/  overlays/  thumbs/  temp/
+  memories.db  lock.db  media/  overlays/  thumbs/  temp/
 ```
 
 The interface imports only **types** from the server, never code. There is no router and no state library: `main.tsx` asks for `/api/state` every 4 s (0.7 s during an import) and passes it down.
@@ -103,6 +113,7 @@ The interface imports only **types** from the server, never code. There is no ro
 | `POST /api/duplicates/undo` | reopens the last answered review. Kept in memory only, and refused after an import, a deletion or a restoration |
 | `GET /api/discarded`, `POST /api/discarded/restore` `{ids}` | discarded versions |
 | `POST /api/preferences` `{name, value}` | saves, and settles the duplicates concerned |
+| `POST /api/update` | installs the new version (installed app only) |
 | `POST /api/conversion/retry` | retries failed videos |
 | `GET /files/{media,overlay,thumb,deleted}/:id` | the files. `deleted`: thumbnails from the last analysis, kept in memory and never written to the library |
 
@@ -160,7 +171,8 @@ Things to know before touching them:
 - A deleted memory **keeps its row**, so that the next import recognises it and asks instead of silently bringing it back.
 - Dates are ISO strings in UTC, shown in the time zone of the PC.
 - Files have random names; only the database links them to a memory. File paths in the database are relative to the library, which can therefore be moved.
-- **There is no migration system**: the schema is only `CREATE TABLE IF NOT EXISTS`. Changing a column requires writing a migration, with a backup of `memories.db`.
+- **Migrations.** `SCHEMA` in `db.ts` is version 1 and must never change. To change the schema, add an SQL step at the end of `MIGRATIONS`: it runs once on every library, new ones included, after a copy of the database (`memories.db.v1.bak`). A library from a newer version is refused.
+- **Lock.** `lock.db` stays locked while the library is open: two apps on the same library would delete each other's files.
 
 ### Interface habits
 
@@ -196,9 +208,10 @@ Things to know before touching them:
 ### Known limits
 
 - Real sleep and wake-up of the PC has not been tested, only simulated failures.
-- The folder dialog exists only on Windows.
+- From a terminal, the folder dialog exists only on Windows. The installed app has one on both systems.
+- The Mac app has never been opened on a real Mac.
 - An import cannot be cancelled from the interface.
-- The library folder can only be changed with the `LIBRARY` variable.
+- The library folder cannot be changed from the interface: use the `LIBRARY` variable, or `config.json` in the profile folder of the installed app.
 
 ## 8. What may come next
 
@@ -214,27 +227,24 @@ Things to know before touching them:
 | Map | positions are known, but online map tiles would reveal them to a third party. Find an offline map, or ask for consent |
 | Search in the texts | the overlays are images: needs local text recognition (OCR), uncertain on handwriting and stickers |
 
-### Windows application (`.exe`)
+## 9. The installed app
 
-Goal: a friend downloads a file, installs it and never sees a terminal. **Electron** is the planned choice, because it runs Node and shows the web interface: most of the code stays as it is. The server was written for this: `createApp(options)` receives its folders, port and folder dialog from outside.
+`desktop/main.ts` starts the server on a free port, then opens a window on it. It passes its own dialogs and updater to `createApp`. esbuild compiles it with the server into `out/main.js`.
 
-Suggested order:
+| Subject | How it works |
+|---|---|
+| Library | asked on first launch (`~/SnapSaver` suggested), remembered in `config.json` in the profile folder. It survives an uninstall. If it vanishes (unplugged drive), the app asks instead of making an empty one |
+| FFmpeg | shipped in `resources/ffmpeg`, a GPL build whose licence and sources are given in the files next to it |
+| Windows | one-click installer, for the current user only, without administrator rights |
+| Mac | one `.dmg` per processor (Apple, Intel), with a local signature only |
+| Updates | checked at launch, then every 4 hours, in the GitHub releases. Windows: downloaded and installed on a click. Mac: Apple requires a paid account ($99 a year) for that, so the button only opens the download |
+| Signature | none, for lack of a paid certificate. Windows and Mac show a warning, explained on the download page. Smart App Control may block the app completely. The Microsoft Store would avoid it |
 
-1. **Migrations first.** Friends will keep their library between versions: add a schema version (`PRAGMA user_version`) and migrations before the first release.
-2. **Electron entry point**, as a new file next to `server/index.ts`. It chooses a free port **before** calling `createApp` (the port is part of the security check), starts the server, then opens a window on `http://127.0.0.1:<port>`. Allow a single instance, since two servers must not share a library. On quit, wait for `app.close()`.
-3. **Folder dialog.** Pass a `pickFolder` based on Electron's `dialog.showOpenDialog`. `pickFolder.ps1` is then only used by the terminal version.
-4. **Texts that mention the terminal**, such as "Relance-la depuis le terminal" in `web/api.ts` and the FFmpeg message in `media/ffmpeg.ts`, must be adapted.
-5. **Library location.** The default next to the program does not suit an installed app: it would be read-only, or lost on uninstall. Let the user choose a folder on first launch, with free space shown (an export can exceed 15 GB), and remember it outside the library.
-6. **FFmpeg.** Ship `ffmpeg.exe` and `ffprobe.exe`, with `FFMPEG_PATH` and `FFPROBE_PATH` set **before** `media/ffmpeg.ts` is imported, as it reads them at load time. `libx264` makes the FFmpeg build GPL: read the licence obligations before distributing.
-7. **Packaging**, for example with `electron-builder`. Check these points early with a tiny prototype:
-   - the Node version inside Electron supports `node:sqlite`, and running `.ts` files; otherwise compile the server to JavaScript;
-   - `sharp` is a native module, and programs cannot be run from inside the `asar` archive: leave `sharp` and FFmpeg unpacked;
-   - `dist/`, `cities.json` and the GeoNames credit are included.
-8. **Test on another PC** without Node or FFmpeg, with an account name containing spaces and accents, through a full import, a restart, a sleep and an uninstall. The library must survive the uninstall.
+### Try and publish
 
-Distribution, as understood when this was written (check again at that time):
-
-- No authorisation is needed to share an `.exe`, but an unsigned one triggers the Windows SmartScreen warning ("Informations complémentaires", then "Exécuter quand même"), and Smart App Control may block it completely.
-- The Microsoft Store avoids the warning and seems the best way for a wider audience. A signing certificate is paid and does not remove the warning at once.
-- Automatic updates would need a place to host the versions, and would add the first network call of the app: ask the user.
-- Each friend needs their own Snapchat export. The app must never contain anyone's data.
+- `npm run desktop` opens the app without installing it. `npm run package` makes the installer of the current system in `release/`.
+- The app opens the library remembered in the profile: never the real one for a test.
+- To publish: `npm version patch` (or `minor`) changes `package.json` and makes the tag, then `git push --follow-tags`. GitHub makes the three installers and publishes them together; installed apps then offer the update. **Ask the user first: it reaches everybody.**
+- To try the installers without publishing, start the "Installers" workflow by hand on GitHub.
+- The download page is `docs/index.html`. File names carry no version, so its links always give the latest one.
+- Linux was set aside by the user.

@@ -1,5 +1,8 @@
 node_modules/
 dist/
+out/
+release/
+vendor/
 *.log
 .env
 # Never any personal data in the repository
