@@ -14,12 +14,14 @@ publish: { provider: github, owner: Wygoo, repo: SnapSaver }
 # File names carry no version, so that the links of the download page never change.
 win:
   target: [{ target: nsis, arch: [x64] }]
-  artifactName: SnapSaver-Windows.${ext}
+  artifactName: Installer-SnapSaver.${ext}
   icon: desktop/icon.png
 nsis:
   oneClick: true
   perMachine: false
   deleteAppDataOnUninstall: false
+  createDesktopShortcut: always
+  include: desktop/installer.nsh
 mac:
   target: [dmg]
   artifactName: SnapSaver-Mac-${arch}.${ext}

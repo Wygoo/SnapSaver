@@ -42,8 +42,8 @@ jobs:
           name: ${{ matrix.name }}
           if-no-files-found: error
           path: |
-            release/SnapSaver-Windows.exe
-            release/SnapSaver-Windows.exe.blockmap
+            release/Installer-SnapSaver.exe
+            release/Installer-SnapSaver.exe.blockmap
             release/latest.yml
             release/*.dmg
 
