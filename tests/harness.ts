@@ -15,9 +15,13 @@ let importFinished: Server['importFinished'];
 /** What the user picks in the folder dialog. */
 export const picked: { folder: string | null } = { folder: null };
 
+/** The files the app asked the Explorer to show. */
+export const revealed: string[] = [];
+
 export async function start(convert = false) {
   ({ app, importFinished } = await createApp({
     library: join(temp.dir, 'library'), defaultFolder: temp.dir, port: 4321, convert, retryDelay: 10, pickFolder: async () => picked.folder,
+    reveal: async (file) => { revealed.push(file); },
   }));
 }
 export const zip = (name: string, files: FakeFile[]) => writeZip(join(temp.dir, name), files);
@@ -36,6 +40,6 @@ export const list = async () => (await api<PublicMemory[]>('GET', '/api/memories
 export const files = (folder: string) => readdirSync(join(temp.dir, 'library', folder));
 
 export function useApp() {
-  beforeEach(async () => { temp = tempDir(); await start(); });
+  beforeEach(async () => { temp = tempDir(); revealed.length = 0; await start(); });
   afterEach(async () => { await app.close(); temp.remove(); });
 }

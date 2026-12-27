@@ -229,6 +229,7 @@ export function openDb(path: string) {
     removeFromReview: (reviewId: number, memoryId: number) =>
       run('DELETE FROM reviewItems WHERE reviewId = ? AND memoryId = ?', reviewId, memoryId),
     resolveReview: (id: number) => run('UPDATE reviews SET resolved = 1 WHERE id = ?', id),
+    reopenReview: (id: number) => run('UPDATE reviews SET resolved = 0 WHERE id = ?', id),
 
     saveHistory(rows: HistoryRow[]) {
       const seen = new Map<string, number>();

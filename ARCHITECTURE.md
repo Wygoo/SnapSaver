@@ -21,13 +21,15 @@ Snapchat limits free storage, so people export their "memories". The export is a
 | registry | the `sources` table: every file already seen in a zip |
 | review | a group of possible duplicates that the user has to settle |
 
+In the interface, a memory is always called "média". "Souvenirs" only appears when quoting the Snapchat website.
+
 ## 2. What it does
 
 | Screen | Features |
 |---|---|
-| **Galerie** | grid by month, jump to a year, full screen with arrow keys, show or hide texts and drawings, town/region/country of the memory, delete, multi-selection (click, Shift, mouse drag) |
-| **Importer** | illustrated help to get the zips from Snapchat, native folder picker, state of each zip (already imported or not), analysis before importing, choice for memories deleted earlier, report, dates of missing memories |
-| **Doublons** | shown only when something needs an answer (also reachable from the settings): compare versions, keep one or all of them, manage discarded versions (restore, compare, delete) |
+| **Galerie** | grid by month, jump to a year, full screen with arrow keys, show or hide texts and drawings, town/region/country of the memory, multi-selection (click, Shift, mouse drag), delete (button or Delete key). In full screen: save a copy (a photo with its texts if they are shown, a video always without), show the file in the Explorer, delete |
+| **Importer** | illustrated help to get the zips from Snapchat, native folder picker, state of each zip (already imported or not), analysis before importing, choice for memories deleted earlier, report (the page scrolls to it), dates of missing memories |
+| **Doublons** | shown only when something needs an answer (also reachable from the settings): compare versions, keep one or all of them, undo the last answer, manage discarded versions (restore, compare, delete) |
 | **Paramètres** (gear) | three preferences, saved on click: with/without texts, different texts, deleted memories |
 | **Header** | progress of the video conversion, which runs in the background |
 
@@ -59,6 +61,8 @@ app/
     preferences.ts  the preferences, and the duplicates they settle alone
     places.ts       nearest town (regionNames.ts: French names of French regions)
     pickFolder.ts   Windows folder dialog, through pickFolder.ps1
+    reveal.ts       shows a file in the Explorer
+    errors.ts       UserError and userMessage(): what the user reads when something fails
     import/  scan.ts  match.ts  dedupe.ts  extract.ts  preview.ts
     media/   ffmpeg.ts  thumbs.ts  convert.ts
   web/
@@ -66,7 +70,7 @@ app/
     Gallery / Import / Duplicates / Settings .tsx      the pages
     Viewer / CompareDialog / DeleteDialog / DeletedDialog .tsx   windows (native <dialog>)
     Thumb / Media / Menu / Hint / SelectionBar / ZipPicker / ExportHelp .tsx   components
-    useSelection.ts, useModal.ts    shared behaviour
+    useSelection.ts, useDeleteKey.ts, useModal.ts    shared behaviour
     api.ts          fetch helpers, formats, plural()
     style.css       all the styles
     help/           anonymised screenshots of the Snapchat website
@@ -92,12 +96,15 @@ The interface imports only **types** from the server, never code. There is no ro
 | `GET /api/memories`, `/api/memories/:id` | active memories |
 | `GET /api/memories/:id/place`, `/duplicates` | place name; versions kept in its place |
 | `POST /api/memories/:id/prioritize` | converts this video first |
+| `POST /api/memories/:id/reveal` | selects the file in the Explorer |
 | `POST /api/memories/delete` `{ids}` | permanent deletion from the library |
 | `GET /api/duplicates`, `POST /api/duplicates/:id` `{keep}` | open reviews; answer |
+| `POST /api/duplicates/undo` | reopens the last answered review. Kept in memory only, and refused after an import, a deletion or a restoration |
 | `GET /api/discarded`, `POST /api/discarded/restore` `{ids}` | discarded versions |
 | `POST /api/preferences` `{name, value}` | saves, and settles the duplicates concerned |
 | `POST /api/conversion/retry` | retries failed videos |
-| `GET /files/{media,overlay,thumb,deleted}/:id` | the files |
+| `GET /files/{media,overlay,thumb,deleted}/:id` | the files. `deleted`: thumbnails from the last analysis, kept in memory and never written to the library |
+| `GET /files/copy/:id?texts=1` | download named after the date; `texts=1` merges the overlay into a photo |
 
 **Security.** The server listens on `127.0.0.1` only, and refuses requests whose `Host`, `Origin` or `Sec-Fetch-Site` is not the app: a website open in another tab must not be able to read the photos. Keep this check for every new route.
 
@@ -158,6 +165,8 @@ Things to know before touching them:
 ### Interface habits
 
 - Always use `plural()` for a number followed by a noun: the agreement must follow the number.
+- Errors: throw a `UserError` for a message the user may read. Any other error is logged and replaced by a general sentence in French.
+- Running text is justified on wide windows only; titles, labels, paths and narrow columns are not.
 - Technical words are avoided. A circled "?" (`Hint`) carries the explanations.
 - Deleting is always confirmed. Preferences are saved on click, without a button.
 
@@ -175,7 +184,7 @@ Things to know before touching them:
 - `npm start` builds the interface, then serves it. Rebuilding `dist/` while an older server runs can break its open page: restart it afterwards.
 - `photos aide/` holds the raw screenshots of the help. They show a real account and are ignored by git. Only the edited copies in `web/help` may be published.
 - On Windows a file stays locked while something reads it. That is why `sharp.cache(false)` is set, zips are reopened for each read, and removals are retried.
-- Tests replace the folder dialog through `createApp({ pickFolder })`.
+- Tests replace the folder dialog and the Explorer through `createApp({ pickFolder, reveal })`.
 
 ### Decided, do not reopen without a reason
 
@@ -199,7 +208,7 @@ Things to know before touching them:
 
 | Idea | Notes |
 |---|---|
-| Export photos and videos with their texts | the most useful one: files usable outside the app. `sharp` can lay the overlay on photos, FFmpeg on videos (they must be encoded again). Write the date and position in the metadata. Offer "with" and "without" texts |
+| Export photos and videos with their texts | the most useful one: files usable outside the app. Photos can already be saved one by one with their texts (`mergePhoto`). Missing: many at once, and videos with FFmpeg (they must be encoded again). Write the date and position in the metadata. Offer "with" and "without" texts |
 | Favourites | a column on `memories`, a button in the viewer, a way to see only them |
 | "Ce jour-là" | memories of the same day in previous years. Everything needed is already in the database |
 | Map | positions are known, but online map tiles would reveal them to a third party. Find an offline map, or ask for consent |

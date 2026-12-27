@@ -38,6 +38,9 @@ function App() {
   // The list changes at the end of an import or when a duplicate is settled.
   useEffect(() => { if (!importing) void refreshMemories(); }, [importing, state?.active, refreshMemories]);
 
+  // Stay on the import page once it is over, so that its report is seen even the first time.
+  useEffect(() => { if (importing) setPage((current) => current ?? 'import'); }, [importing]);
+
   if (!state || !memories) return <p className="center">{error || 'Chargement…'}</p>;
   const current = page ?? (state.active > 0 && !importing ? 'gallery' : 'import');
   const tab = (id: Page, label: string, badge = 0) => (
@@ -49,6 +52,7 @@ function App() {
   return (
     <>
       <header>
+        <Logo />
         <nav aria-label="Pages">
           {tab('gallery', 'Galerie')}
           {state.reviews > 0 && tab('duplicates', 'Doublons', state.reviews)}
@@ -74,6 +78,16 @@ function App() {
     </>
   );
 }
+
+/** Two stacked photos. The same drawing is the tab icon, icon.svg. */
+const Logo = () => (
+  <svg className="logo" viewBox="0 0 32 32" width="28" height="28" aria-hidden="true">
+    <rect x="10" y="3" width="16" height="22" rx="4" fill="#8a7430" transform="rotate(10 18 14)" />
+    <rect x="6" y="6" width="17" height="23" rx="4" fill="#ffd84d" />
+    <circle cx="11.5" cy="12.5" r="2.2" fill="#1b1a12" />
+    <path d="M6 24l5.5-6 4 4 3-3 4.5 4.5V25a4 4 0 0 1-4 4h-9a4 4 0 0 1-4-4z" fill="#1b1a12" />
+  </svg>
+);
 
 const Gear = () => (
   <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">

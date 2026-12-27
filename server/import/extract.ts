@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { Transform, Writable, type Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import type { Db, Memory, NewMemory } from '../db.ts';
+import { UserError, userMessage } from '../errors.ts';
 import type { Library } from '../library.ts';
 import { firstFrame, probe } from '../media/ffmpeg.ts';
 import { imageSize, makeThumb, overlayFormat } from '../media/thumbs.ts';
@@ -19,7 +20,13 @@ const PARALLEL = 3;
 export interface DeletedMemory { id: number; type: Memory['kind']; date: string; duration: number | null; bytes: number }
 
 export interface Summary { total: number; added: number; known: number; identical: number; toReview: number; bytes: number }
-export interface ImportReport extends Summary { restored: number; errors: { file: string; message: string }[]; ignored: string[] }
+export interface ImportReport extends Summary {
+  /** Memories really added to the library, whatever the analysis announced. */
+  stored: number;
+  restored: number;
+  errors: { file: string; message: string }[];
+  ignored: string[];
+}
 export interface Progress { done: number; total: number }
 
 type Verdicts = Map<ScannedMemory, Verdict<ScannedMemory>>;
@@ -81,7 +88,7 @@ export async function importScan(
   // Margin: an H.264 video can be heavier than the original.
   const needed = bytes * 1.5 + 500_000_000;
   if (bytes > 0 && disk.bavail * disk.bsize < needed) {
-    throw new Error(`Il faut environ ${Math.ceil(needed / 1e9)} Go libres pour cet import.`);
+    throw new UserError(`Il faut environ ${Math.ceil(needed / 1e9)} Go libres pour cet import.`);
   }
 
   db.transaction(() => scan.histories.forEach((rows) => db.saveHistory(rows)));
@@ -103,7 +110,7 @@ export async function importScan(
         try {
           await action(item, detail);
         } catch (error) {
-          errors.push({ file: item.main.entry.fileName, message: (error as Error).message });
+          errors.push({ file: item.main.entry.fileName, message: userMessage(error, 'Ce fichier est illisible.') });
         }
         onProgress({ done: ++done, total });
       }
@@ -117,7 +124,7 @@ export async function importScan(
     const { mainSha, overlaySha } = db.memory(id)!;
     await store(scan, item, library, inTransaction((files) => {
       // Same size and CRC but another content: the identical copies below will see it and store it as new.
-      if (files.mainSha !== mainSha || files.overlaySha !== overlaySha) throw new Error('Ce fichier a changé depuis sa suppression');
+      if (files.mainSha !== mainSha || files.overlaySha !== overlaySha) throw new UserError('Ce fichier a changé depuis sa suppression.');
       db.undelete(id, files);
       const twins = db.activeDuplicates(id).filter((m) => m.mainSha === mainSha);
       if (twins.length) db.addReview('same_image', [...twins.map((m) => m.id), id]);
@@ -152,7 +159,7 @@ export async function importScan(
     if (verdict.type !== 'identical') return;
     const id = resolve(verdict.of);
     const original = id === undefined ? undefined : db.memory(id);
-    if (!original) throw new Error('La copie d’origine n’a pas pu être importée');
+    if (!original) throw new UserError('La copie d’origine n’a pas pu être importée.');
     if (verdict.mustHash) {
       const main = await hashPart(scan, item.main);
       const overlay = item.overlay ? await hashPart(scan, item.overlay) : null;
@@ -168,7 +175,7 @@ export async function importScan(
     });
   });
 
-  return { ...summary, restored, errors, ignored: scan.unknown };
+  return { ...summary, stored: imported.size, restored, errors, ignored: scan.unknown };
 }
 
 type TempFiles = Record<'main' | 'overlay' | 'thumb', string>;

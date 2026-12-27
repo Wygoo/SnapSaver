@@ -7,6 +7,7 @@ import { closeMenus } from './Menu.tsx';
 import { SelectionBar } from './SelectionBar.tsx';
 import { PendingPreferences } from './Settings.tsx';
 import { Thumb } from './Thumb.tsx';
+import { useDeleteKey } from './useDeleteKey.ts';
 import { useSelection } from './useSelection.ts';
 import { Viewer } from './Viewer.tsx';
 
@@ -24,7 +25,10 @@ export function Duplicates({ state, onChange }: { state: State; onChange: () => 
   const [opened, setOpened] = useState<number | null>(null);
   const [compared, setCompared] = useState<PublicMemory | null>(null);
   const [deleting, setDeleting] = useState<PublicMemory[] | null>(null);
+  /** How many versions the last answer discarded, while it can still be undone. */
+  const [answered, setAnswered] = useState<number | null>(null);
   const { selected, ranks, selecting, pick, clear, selectAll, area } = useSelection(hidden, page);
+  useDeleteKey(selecting && !deleting && !compared && opened === null, () => setDeleting(selected));
 
   const load = useCallback(async () => {
     try {
@@ -43,12 +47,22 @@ export function Duplicates({ state, onChange }: { state: State; onChange: () => 
     try {
       await post(url, body);
     } catch (e) {
-      return setError((e as Error).message);
+      setError((e as Error).message);
+      return false;
     }
     await refresh();
+    return true;
   }
+  async function answer(review: Review, keep: PublicMemory[]) {
+    if (await act(`/api/duplicates/${review.id}`, { keep: keep.map((m) => m.id) })) setAnswered(review.memories.length - keep.length);
+  }
+  const undo = async () => {
+    await act('/api/duplicates/undo');
+    setAnswered(null);
+  };
   const restore = async (memories: PublicMemory[]) => {
     await act('/api/discarded/restore', { ids: memories.map((m) => m.id) });
+    setAnswered(null);
     clear();
   };
   const actions = (memories: PublicMemory[]) => [
@@ -59,14 +73,20 @@ export function Duplicates({ state, onChange }: { state: State; onChange: () => 
 
   if (!reviews) return <p className="center">{error || 'Chargement…'}</p>;
   const review = reviews[0];
+  const shown = opened === null ? -1 : Math.min(opened, hidden.length - 1);
   return (
     <>
       {selecting && <SelectionBar count={selected.length} items={actions(selected)} scroller={page} onCancel={clear} />}
       <main className="page wide" ref={page} onScroll={closeMenus}>
         <h1>Doublons</h1>
         {error && <p className="alert" role="alert">{error}</p>}
+        {answered !== null && (
+          <p className="notice-bar" role="status">
+            <span>Choix enregistré : {answered ? plural(answered, 'version écartée', 'versions écartées') : 'toutes les versions sont gardées'}.</span>
+            <button onClick={undo}>Annuler ce choix</button>
+          </p>
+        )}
         {!review && <p>Aucun doublon à vérifier.</p>}
-        <div className="card"><PendingPreferences state={state} onChange={onChange} /></div>
         {review && (
           <section>
             <p>{REASONS[review.reason]}. Encore {plural(reviews.length, 'groupe')} à vérifier.</p>
@@ -75,15 +95,16 @@ export function Duplicates({ state, onChange }: { state: State; onChange: () => 
                 <figure key={m.id}>
                   <Media memory={m} overlay />
                   <figcaption>{fullDate(m.date)}</figcaption>
-                  <button onClick={() => act(`/api/duplicates/${review.id}`, { keep: [m.id] })}>Garder celle-ci</button>
+                  <button onClick={() => answer(review, [m])}>Garder celle-ci</button>
                 </figure>
               ))}
             </div>
-            <button className="primary" onClick={() => act(`/api/duplicates/${review.id}`, { keep: review.memories.map((m) => m.id) })}>
+            <button className="primary" onClick={() => answer(review, review.memories)}>
               {review.memories.length > 2 ? 'Les garder toutes' : 'Garder les deux'}
             </button>
           </section>
         )}
+        <div className="card"><PendingPreferences state={state} onChange={onChange} /></div>
         {hidden.length > 0 && (
           <section className={selecting ? 'discarded selecting' : 'discarded'} {...area}>
             <div className="section-head">
@@ -102,11 +123,14 @@ export function Duplicates({ state, onChange }: { state: State; onChange: () => 
             </div>
           </section>
         )}
-        {opened !== null && hidden[opened] && <Viewer memories={hidden} index={opened} onMove={setOpened} onClose={close} />}
+        {shown >= 0 && (
+          <Viewer memories={hidden} index={shown} covered={deleting !== null} onMove={setOpened}
+            onDelete={(m) => setDeleting([m])} onClose={close} />
+        )}
         {compared && <CompareDialog memory={compared} onClose={() => setCompared(null)} />}
         {deleting && (
           <DeleteDialog memories={deleting} onClose={() => setDeleting(null)}
-            onDone={async () => { await refresh(); clear(); setDeleting(null); }} />
+            onDone={async () => { await refresh(); clear(); setAnswered(null); setDeleting(null); }} />
         )}
       </main>
     </>

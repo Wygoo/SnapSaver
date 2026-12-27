@@ -27,8 +27,8 @@ async function call<T>(url: string, init?: RequestInit): Promise<T> {
   const response = await fetch(url, init).catch(() => {
     throw new Error('L’application ne répond plus. Relance-la depuis le terminal.');
   });
-  const body = await response.json();
-  if (!response.ok) throw new Error(body.error ?? 'Erreur inattendue');
+  const body = await response.json().catch(() => ({ error: undefined }));
+  if (!response.ok) throw new Error(body.error ?? 'Une erreur inattendue est survenue.');
   return body as T;
 }
 export const get = <T>(url: string) => call<T>(url);
@@ -44,7 +44,10 @@ export const fullDate = format({ weekday: 'long', day: 'numeric', month: 'long',
 export const shortDate = format({ day: 'numeric', month: 'long', year: 'numeric' });
 export const number = (n: number) => n.toLocaleString('fr-FR');
 export const plural = (n: number, one: string, many = `${one}s`) => `${number(n)} ${n > 1 ? many : one}`;
-export const gigabytes = (bytes: number) => `${(bytes / 1e9).toLocaleString('fr-FR', { maximumFractionDigits: 1 })} Go`;
+export function fileSize(bytes: number) {
+  const [unit, size] = bytes >= 1e9 ? ['Go', 1e9] : bytes >= 1e6 ? ['Mo', 1e6] : ['Ko', 1e3];
+  return `${Math.max(bytes / size, 1).toLocaleString('fr-FR', { maximumFractionDigits: bytes >= 1e9 ? 1 : 0 })} ${unit}`;
+}
 export const clock = (seconds: number) => {
   const s = Math.max(1, Math.round(seconds));
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;

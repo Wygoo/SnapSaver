@@ -5,7 +5,7 @@ const isNew = (zip: ZipSummary) => zip.state === 'readable' && zip.added > 0;
 /** What the user needs to know about a zip before ticking it. */
 function status({ state, media, added }: ZipSummary) {
   if (state === 'damaged') return { label: 'Illisible, à télécharger de nouveau', tone: 'bad' };
-  if (state === 'other') return { label: 'Pas un zip de memories', tone: '' };
+  if (state === 'other') return { label: 'Aucun média Snapchat dedans', tone: '' };
   if (!media) return { label: 'Seulement la liste des dates et des lieux', tone: '' };
   if (!added) return { label: 'Déjà importé', tone: 'done' };
   if (added === media) return { label: 'Pas encore importé', tone: 'new' };

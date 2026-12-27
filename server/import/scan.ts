@@ -4,6 +4,7 @@ import { basename, join } from 'node:path';
 import type { Readable } from 'node:stream';
 import * as yauzl from 'yauzl';
 import type { HistoryRow, Source } from '../db.ts';
+import { UserError, userMessage } from '../errors.ts';
 
 export interface ZipPart { zip: string; entry: yauzl.Entry }
 export interface ScannedMemory extends Source { main: ZipPart; overlay: ZipPart | null }
@@ -174,7 +175,7 @@ export async function scanZips(zips: string[]): Promise<Scan> {
   try {
     for (const zip of zips) {
       await readZip(zip).catch((error: Error) => {
-        throw new Error(`Impossible de lire « ${basename(zip)} » : ${error.message}`);
+        throw new UserError(`Impossible de lire « ${basename(zip)} ». ${userMessage(error, 'Le fichier est peut-être abîmé : télécharge-le de nouveau.')}`);
       });
     }
   } catch (error) {

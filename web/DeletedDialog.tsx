@@ -8,8 +8,8 @@ import { useSelection } from './useSelection.ts';
 export type Decisions = ReadonlyMap<number, boolean>;
 export const decideAll = (memories: DeletedMemory[], bringBack: boolean): Decisions => new Map(memories.map((m) => [m.id, bringBack]));
 
-const IGNORE_ALL = 'Ne pas importer les médias supprimés manuellement précédemment';
-const IMPORT_ALL = 'Importer tous les médias supprimés précédemment';
+const IGNORE_ALL = 'Tous les ignorer';
+const IMPORT_ALL = 'Tous les importer';
 
 interface Props {
   memories: DeletedMemory[];
@@ -69,9 +69,9 @@ export function DeletedDialog({ memories, state, onChange, onDone, onClose }: Pr
           <div className="stack">
             <button onClick={() => answer('ignore')}>{IGNORE_ALL}</button>
             <button onClick={() => answer('import')}>{IMPORT_ALL}</button>
-            <button onClick={() => answer('ask')}>Me laisser choisir</button>
+            <button onClick={() => answer('ask')}>Choisir un par un</button>
           </div>
-          <label className="check"><input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)} /> Ne plus me redemander</label>
+          <label className="check"><input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)} /> Retenir ma réponse pour les prochains imports</label>
         </>
       ) : (
         <>

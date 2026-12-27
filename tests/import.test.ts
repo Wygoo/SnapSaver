@@ -12,7 +12,7 @@ describe('import', () => {
     await zip('mydata~1.zip', [main(1, await jpg('red')), history([['2024-01-01 10:00:01', 'Image', 45.1, 5.7], ['2024-02-02 08:00:00', 'Video']])]);
     await zip('mydata~1-2.zip', [over(1, await overlay('blue'))]);
     const before = statSync(join(temp.dir, 'mydata~1.zip'));
-    expect(await importAll()).toMatchObject({ total: 1, added: 1, errors: [] });
+    expect(await importAll()).toMatchObject({ total: 1, added: 1, stored: 1, errors: [] });
     expect(await list()).toMatchObject([{ date: '2024-01-01T10:00:01Z', lat: 45.1, lon: 5.7, hasOverlay: true, width: 90, height: 160 }]);
     expect(files('overlays')[0]).toMatch(/\.webp$/);
     expect((await api('GET', '/api/missing')).body).toEqual([{ day: '2024-02-02', count: 1 }]);

@@ -1,9 +1,10 @@
 // The local API used by the interface.
 import { existsSync } from 'node:fs';
-import { basename } from 'node:path';
+import { basename, extname, join } from 'node:path';
 import fastifyStatic from '@fastify/static';
 import Fastify, { type FastifyReply } from 'fastify';
 import { openDb, type Memory } from './db.ts';
+import { UserError, userMessage } from './errors.ts';
 import { applyPreferences, countPending, isPreference, readPreferences } from './preferences.ts';
 import { classify } from './import/dedupe.ts';
 import { describeDeleted, findDeleted, importScan, summarize, type ImportReport, type Progress } from './import/extract.ts';
@@ -12,10 +13,12 @@ import { Previews } from './import/preview.ts';
 import { knownParts, listZips, scanZips, summarizeZip } from './import/scan.ts';
 import { clearTemp, openLibrary, removeFiles } from './library.ts';
 import { Converter } from './media/convert.ts';
+import { mergePhoto } from './media/thumbs.ts';
 import { pickFolder, type PickFolder } from './pickFolder.ts';
 import { placeName } from './places.ts';
+import { reveal, type Reveal } from './reveal.ts';
 
-export interface Options { library: string; web?: string; defaultFolder: string; port: number; convert?: boolean; retryDelay?: number; pickFolder?: PickFolder }
+export interface Options { library: string; web?: string; defaultFolder: string; port: number; convert?: boolean; retryDelay?: number; pickFolder?: PickFolder; reveal?: Reveal }
 
 interface ImportState { running: boolean; progress: Progress | null; report: ImportReport | null; error: string | null }
 
@@ -26,7 +29,12 @@ const publicMemory = (m: Memory) => ({
 });
 export type PublicMemory = ReturnType<typeof publicMemory>;
 
-class UserError extends Error { statusCode = 400; }
+/** "2024-01-31_18-05-09": the date of a memory, in the time zone of the PC, as a file name. */
+function fileDate(takenAt: string) {
+  const d = new Date(takenAt);
+  const two = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}_${two(d.getHours())}-${two(d.getMinutes())}-${two(d.getSeconds())}`;
+}
 
 export async function createApp(options: Options) {
   const library = openLibrary(options.library);
@@ -37,6 +45,8 @@ export async function createApp(options: Options) {
   const state: ImportState = { running: false, progress: null, report: null, error: null };
   let importing: Promise<void> | null = null;
   let picking: AbortController | null = null;
+  /** The last answer about duplicates, as it was before. Forgotten once something else may contradict it. */
+  let lastAnswer: { review: number; before: { id: number; status: Memory['status'] }[] } | null = null;
   const importFolder = () => db.setting('importFolder') ?? options.defaultFolder;
   applyPreferences(db); // in case the app was killed right after an import
 
@@ -54,9 +64,10 @@ export async function createApp(options: Options) {
   });
   app.setErrorHandler((error: Error & { statusCode?: number }, _request, reply) => {
     const status = error.statusCode ?? 500;
-    if (status >= 500) console.error(error);
-    return reply.code(status).send({ error: error.message });
+    const fallback = status >= 500 ? 'Une erreur inattendue est survenue.' : 'Cette demande n’est pas valide.';
+    return reply.code(status).send({ error: userMessage(error, fallback) });
   });
+  app.setNotFoundHandler((_request, reply) => reply.code(404).send({ error: 'Cette adresse n’existe pas.' }));
 
   await app.register(fastifyStatic, {
     root: options.web && existsSync(options.web) ? options.web : library.thumbs,
@@ -75,7 +86,7 @@ export async function createApp(options: Options) {
   const readIds = (value: unknown) => (Array.isArray(value) ? value.filter((id): id is number => Number.isSafeInteger(id)) : []);
   const memoryOr404 = (id: string) => {
     const memory = db.memory(Number(id));
-    if (!memory || memory.status === 'deleted') throw Object.assign(new Error('Memory introuvable'), { statusCode: 404 });
+    if (!memory || memory.status === 'deleted') throw new UserError('Ce média est introuvable.', 404);
     return memory;
   };
 
@@ -102,11 +113,11 @@ export async function createApp(options: Options) {
   });
 
   app.post<{ Body: { zips?: unknown } }>('/api/analyze', async (request) => {
-    const scan = await scanZips(await selectedZips(request.body)).catch((e: Error) => { throw new UserError(e.message); });
+    const scan = await scanZips(await selectedZips(request.body));
     try {
       const verdicts = classify(scan.memories, db.sources());
       const deleted = findDeleted(verdicts, db);
-      await previews.reset(deleted);
+      previews.reset(deleted);
       return { ...summarize(scan, verdicts, db), deleted: describeDeleted(deleted, db), ignored: scan.unknown };
     } finally {
       scan.close();
@@ -116,6 +127,7 @@ export async function createApp(options: Options) {
   app.post<{ Body: { zips?: unknown; restore?: unknown } }>('/api/import', async (request, reply) => {
     if (state.running) throw new UserError('Un import est déjà en cours.');
     Object.assign(state, { running: true, progress: null, report: null, error: null } satisfies ImportState);
+    lastAnswer = null;
     let zips: string[];
     try {
       zips = await selectedZips(request.body);
@@ -134,10 +146,10 @@ export async function createApp(options: Options) {
           scan.close();
         }
       } catch (error) {
-        state.error = (error as Error).message;
+        state.error = userMessage(error, 'L’import s’est arrêté à cause d’une erreur. Relance-le : il reprendra où il en était.');
       } finally {
         state.running = false;
-        await previews.reset().catch(() => {});
+        previews.reset();
         if (options.convert !== false) converter.start();
       }
     })();
@@ -161,6 +173,7 @@ export async function createApp(options: Options) {
   app.post<{ Body: { ids?: unknown } }>('/api/memories/delete', async (request) => {
     const ids = readIds(request.body?.ids);
     if (!ids.length) throw new UserError('Aucun média à supprimer.');
+    lastAnswer = null;
     const files = db.deleteMemories(ids);
     converter.cancel(ids);
     await removeFiles(files, db, library);
@@ -189,9 +202,20 @@ export async function createApp(options: Options) {
     const members = db.reviewMemories(id);
     const keep = Array.isArray(request.body?.keep) ? new Set(request.body.keep) : new Set();
     if (!members.some((m) => keep.has(m.id))) throw new UserError('Il faut garder au moins une version.');
+    lastAnswer = { review: id, before: members.map((m) => ({ id: m.id, status: m.status })) };
     db.transaction(() => {
       for (const m of members) db.setStatus(m.id, keep.has(m.id) ? 'active' : 'discarded');
       db.resolveReview(id);
+    });
+    return { ok: true };
+  });
+  app.post('/api/duplicates/undo', async () => {
+    if (!lastAnswer) throw new UserError('Ce choix ne peut plus être annulé.');
+    const { review, before } = lastAnswer;
+    lastAnswer = null;
+    db.transaction(() => {
+      for (const { id, status } of before) db.setStatus(id, status);
+      db.reopenReview(review);
     });
     return { ok: true };
   });
@@ -199,6 +223,7 @@ export async function createApp(options: Options) {
   app.post<{ Body: { ids?: unknown } }>('/api/discarded/restore', async (request) => {
     const ids = readIds(request.body?.ids);
     if (!ids.length) throw new UserError('Aucun média à restaurer.');
+    lastAnswer = null;
     db.transaction(() => ids.forEach((id) => { if (db.memory(id)?.status === 'discarded') db.setStatus(id, 'active'); }));
     return { ok: true };
   });
@@ -210,8 +235,25 @@ export async function createApp(options: Options) {
   app.get<ById>('/files/overlay/:id', (request, reply) => send(reply, memoryOr404(request.params.id).overlayFile, library.overlays));
   app.get<ById>('/files/thumb/:id', (request, reply) => send(reply, memoryOr404(request.params.id).thumbFile, library.thumbs));
 
-  app.get<ById>('/files/deleted/:id', async (request, reply) =>
-    send(reply, await (previews.get(Number(request.params.id)) ?? null), library.temp));
+  /** A copy for the user to keep, named after its date. `texts=1` lays the texts and drawings on a photo. */
+  app.get<ById & { Querystring: { texts?: string } }>('/files/copy/:id', async (request, reply) => {
+    const memory = memoryOr404(request.params.id);
+    const merge = request.query.texts === '1' && memory.kind === 'photo' && memory.overlayFile !== null;
+    const extension = merge ? '.jpg' : extname(memory.mainFile);
+    reply.header('Content-Disposition', `attachment; filename="${fileDate(memory.takenAt)}${extension}"`);
+    if (!merge) return send(reply, memory.mainFile, library.media);
+    return reply.type('image/jpeg').send(await mergePhoto(join(library.media, memory.mainFile), join(library.overlays, memory.overlayFile!)));
+  });
+  app.post<ById>('/api/memories/:id/reveal', async (request) => {
+    await (options.reveal ?? reveal)(join(library.media, memoryOr404(request.params.id).mainFile));
+    return { ok: true };
+  });
+
+  app.get<ById>('/files/deleted/:id', async (request, reply) => {
+    const thumb = await previews.get(Number(request.params.id));
+    if (!thumb) return send(reply, null, library.temp);
+    return reply.type('image/webp').header('Cache-Control', 'no-store').send(thumb);
+  });
 
   app.addHook('onClose', async () => {
     picking?.abort();

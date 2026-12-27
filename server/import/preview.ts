@@ -1,18 +1,18 @@
 // Thumbnails of memories the user deleted, made from the zips so that they can be recognised before importing.
+// They are kept in memory only: a deleted photo must not leave a copy in the library.
 import { randomUUID } from 'node:crypto';
-import { readdir, rm } from 'node:fs/promises';
-import { basename, join } from 'node:path';
+import { readFile, rm } from 'node:fs/promises';
+import { join } from 'node:path';
 import type { Library } from '../library.ts';
 import { unpack } from './extract.ts';
 import { openPart, type ScannedMemory } from './scan.ts';
 
 const PARALLEL = 3;
-const PREFIX = 'preview-';
 
 export class Previews {
   private library: Library;
   private items = new Map<number, ScannedMemory>();
-  private files = new Map<number, Promise<string>>();
+  private thumbs = new Map<number, Promise<Buffer>>();
   private running = 0;
   private waiting: (() => void)[] = [];
 
@@ -20,33 +20,31 @@ export class Previews {
     this.library = library;
   }
 
-  /** Forgets the previous analysis, along with its files. */
-  async reset(items = new Map<number, ScannedMemory>()) {
+  /** Forgets the previous analysis, along with its thumbnails. */
+  reset(items = new Map<number, ScannedMemory>()) {
     this.items = items;
-    this.files = new Map();
-    const names = (await readdir(this.library.temp)).filter((name) => name.startsWith(PREFIX));
-    await Promise.all(names.map((name) => rm(join(this.library.temp, name), { force: true }).catch(() => {})));
+    this.thumbs = new Map();
   }
 
-  /** Name of the thumbnail in the temp folder, or null when the last analysis did not find this memory. */
-  get(id: number): Promise<string> | null {
+  /** The WebP thumbnail, or null when the last analysis did not find this memory. */
+  get(id: number): Promise<Buffer> | null {
     const item = this.items.get(id);
     if (!item) return null;
-    let file = this.files.get(id);
-    if (!file) this.files.set(id, (file = this.make(item)));
-    return file;
+    let thumb = this.thumbs.get(id);
+    if (!thumb) this.thumbs.set(id, (thumb = this.make(item)));
+    return thumb;
   }
 
   private async make(item: ScannedMemory) {
     if (this.running >= PARALLEL) await new Promise<void>((resume) => this.waiting.push(resume));
     else this.running++;
-    const base = join(this.library.temp, PREFIX + randomUUID());
-    const temp = { main: `${base}-main`, overlay: `${base}-overlay`, thumb: `${base}.webp` };
+    const base = join(this.library.temp, randomUUID());
+    const temp = { main: `${base}-main`, overlay: `${base}-overlay`, thumb: `${base}-thumb` };
     try {
       await unpack(openPart, item, temp);
-      return basename(temp.thumb);
+      return await readFile(temp.thumb);
     } finally {
-      await Promise.all([temp.main, temp.overlay].map((file) => rm(file, { force: true }).catch(() => {})));
+      await Promise.all(Object.values(temp).map((file) => rm(file, { force: true, maxRetries: 3, retryDelay: 200 }).catch(() => {})));
       const next = this.waiting.shift();
       if (next) next();
       else this.running--;

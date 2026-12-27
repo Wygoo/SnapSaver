@@ -1,12 +1,17 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { decideAll, DeletedDialog, type Decisions } from './DeletedDialog.tsx';
 import { ExportHelp } from './ExportHelp.tsx';
 import { Hint } from './Hint.tsx';
 import { PendingPreferences } from './Settings.tsx';
 import { ZipPicker } from './ZipPicker.tsx';
-import { get, gigabytes, plural, post, shortDate, type Analysis, type State, type ZipSummary } from './api.ts';
+import { fileSize, get, number, plural, post, shortDate, type Analysis, type State, type ZipSummary } from './api.ts';
 
 interface Props { state: State; onChange: () => Promise<void>; onReview: () => void }
+
+function reveal(element: HTMLElement | null) {
+  const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  element?.scrollIntoView({ block: 'start', behavior: still ? 'auto' : 'smooth' });
+}
 
 export function Import({ state, onChange, onReview }: Props) {
   const [zips, setZips] = useState<ZipSummary[] | null>(null);
@@ -19,6 +24,9 @@ export function Import({ state, onChange, onReview }: Props) {
   const [choosing, setChoosing] = useState<'launch' | 'review' | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  /** The card of the analysis, then of the report. */
+  const result = useRef<HTMLElement>(null);
+  const finishing = useRef(false);
   const { running, progress, report, error: importError } = state.import;
 
   async function attempt(action: () => Promise<void>) {
@@ -32,9 +40,18 @@ export function Import({ state, onChange, onReview }: Props) {
       setBusy(false);
     }
   }
+  // Results open under the list of zips, often below the edge of the window.
+  useEffect(() => { if (analysis) reveal(result.current); }, [analysis]);
+  useEffect(() => {
+    if (running) finishing.current = true;
+    else if (finishing.current && (zips || listError)) {
+      finishing.current = false;
+      reveal(result.current);
+    }
+  }, [running, zips, listError]);
   // Listed again when the folder changes, and after an import since the zips are then known.
   useEffect(() => {
-    if (running) return;
+    if (running) return setZips(null);
     let alive = true;
     setZips(null);
     setListError('');
@@ -62,7 +79,7 @@ export function Import({ state, onChange, onReview }: Props) {
       <main className="page">
         <h1>Import en cours</h1>
         <progress max={progress?.total || 1} value={progress?.done ?? 0} aria-label="Avancement de l’import" />
-        <p>{progress ? `${progress.done.toLocaleString('fr-FR')} sur ${plural(progress.total, 'memory', 'memories')}` : 'Lecture des zips…'}</p>
+        <p>{progress ? `${number(progress.done)} sur ${plural(progress.total, 'média')}` : 'Lecture des zips…'}</p>
         <p className="muted">Si tu fermes l’application, relance simplement l’import : il reprendra où il en était.</p>
       </main>
     );
@@ -70,6 +87,7 @@ export function Import({ state, onChange, onReview }: Props) {
 
   const deleted = analysis?.deleted ?? [];
   const restored = deleted.filter((m) => decisions.get(m.id));
+  const bytes = restored.reduce((sum, m) => sum + m.bytes, analysis?.bytes ?? 0);
   const undecided = deleted.length - decisions.size;
   const todo = analysis ? analysis.added + analysis.toReview + analysis.identical + restored.length + undecided : 0;
   const analyze = () => attempt(async () => {
@@ -90,7 +108,7 @@ export function Import({ state, onChange, onReview }: Props) {
   };
   return (
     <main className="page">
-      <h1>Importer des memories</h1>
+      <h1>Importer des médias</h1>
       <p>Choisis le dossier où se trouvent les zips envoyés par Snapchat. Ils ne seront ni modifiés ni supprimés.</p>
       <ExportHelp />
       <div className="folder">
@@ -115,12 +133,12 @@ export function Import({ state, onChange, onReview }: Props) {
       {(error || importError) && <p className="alert" role="alert">{error || importError}</p>}
 
       {analysis && (
-        <section className="card">
-          <h2>{plural(analysis.added, 'nouvelle memory', 'nouvelles memories')}</h2>
+        <section className="card" ref={result}>
+          <h2>{analysis.added ? plural(analysis.added, 'nouveau média', 'nouveaux médias') : 'Aucun nouveau média'}</h2>
           <ul>
-            <li>{plural(analysis.known, 'déjà importée')}</li>
-            <li>{plural(analysis.identical, 'copie identique', 'copies identiques')}, à fusionner</li>
-            <li>{plural(analysis.toReview, 'doublon possible', 'doublons possibles')}, à vérifier ensuite</li>
+            {analysis.known > 0 && <li>{plural(analysis.known, 'média déjà importé', 'médias déjà importés')}</li>}
+            {analysis.identical > 0 && <li>{plural(analysis.identical, 'copie identique', 'copies identiques')}, à fusionner</li>}
+            {analysis.toReview > 0 && <li>{plural(analysis.toReview, 'doublon possible', 'doublons possibles')}, à vérifier ensuite</li>}
             {deleted.length > 0 && (
               <li>
                 {plural(deleted.length, 'média supprimé auparavant', 'médias supprimés auparavant')} : {restored.length} à importer,{' '}
@@ -140,19 +158,22 @@ export function Import({ state, onChange, onReview }: Props) {
           {analysis.toReview > 0 && <PendingPreferences state={state} onChange={onChange} all />}
           {todo > 0
             ? <button className="primary" disabled={busy} onClick={() => launch(decisions)}>
-                Importer ({gigabytes(restored.reduce((sum, m) => sum + m.bytes, analysis.bytes))})
+                Importer{bytes > 0 && ` (${fileSize(bytes)})`}
               </button>
             : <p>Tout est déjà dans ta galerie.</p>}
         </section>
       )}
 
       {report && !analysis && (
-        <section className="card">
+        <section className="card" ref={result}>
           <h2>Import terminé</h2>
           <ul>
-            <li>{plural(report.added + report.toReview, 'memory lue', 'memories lues')} dans les zips, en plus de {plural(report.known, 'déjà connue')}</li>
-            <li>{plural(report.identical, 'copie identique fusionnée', 'copies identiques fusionnées')}</li>
-            {report.restored > 0 && <li>{plural(report.restored, 'média supprimé auparavant, de nouveau dans ta galerie', 'médias supprimés auparavant, de nouveau dans ta galerie')}</li>}
+            {(report.stored > 0 || !report.restored) && (
+              <li>{report.stored ? plural(report.stored, 'média ajouté', 'médias ajoutés') : 'Aucun média ajouté'} à ta galerie</li>
+            )}
+            {report.known > 0 && <li>{plural(report.known, 'média déjà importé', 'médias déjà importés')}</li>}
+            {report.identical > 0 && <li>{plural(report.identical, 'copie identique fusionnée', 'copies identiques fusionnées')}</li>}
+            {report.restored > 0 && <li>{plural(report.restored, 'média supprimé remis dans ta galerie', 'médias supprimés remis dans ta galerie')}</li>}
           </ul>
           {report.errors.length > 0 && (
             <details>
@@ -170,7 +191,7 @@ export function Import({ state, onChange, onReview }: Props) {
           <button onClick={() => attempt(async () => { await post('/api/conversion/retry'); await onChange(); })}>Réessayer</button>
         </p>
       )}
-      <p className="muted">
+      <p className="muted path">
         Ta bibliothèque{' '}
         <Hint side="above" label="À quoi sert ce dossier ?" text="Les photos et les vidéos peuvent être retrouvées dans ce dossier." />
         {' '}: <code>{state.library}</code>
@@ -186,9 +207,9 @@ function Missing() {
   const total = days.reduce((sum, d) => sum + d.count, 0);
   return (
     <section className="card">
-      <h2>{plural(total, 'memory manquante', 'memories manquantes')}</h2>
+      <h2>{plural(total, 'média manquant', 'médias manquants')}</h2>
       <p>
-        {total > 1 ? 'Snapchat les liste, mais elles ne sont' : 'Snapchat la liste, mais elle n’est'} dans aucun zip importé. Il te manque peut-être un zip.
+        {total > 1 ? 'Snapchat les liste, mais ils ne sont' : 'Snapchat le liste, mais il n’est'} dans aucun zip importé. Il te manque peut-être un zip.
       </p>
       <details>
         <summary>Voir les dates</summary>

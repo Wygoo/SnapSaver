@@ -28,6 +28,7 @@ describe('importing deleted memories again', () => {
     const preview = await app.inject({ url: `/files/deleted/${id(3)}`, headers: { host } });
     expect([preview.statusCode, preview.headers['content-type']]).toEqual([200, 'image/webp']);
     expect(await status(`/files/deleted/${id(4)}`)).toBe(404);
+    expect(files('temp')).toEqual([]); // no copy of a deleted memory stays on the disk
 
     expect(await importAll(undefined, [id(1), id(3), id(4), 999])).toMatchObject({ added: 0, restored: 2, errors: [] });
     expect((await list()).map((m) => [m.id, m.date, m.hasOverlay, m.conversion]))

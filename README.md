@@ -34,6 +34,7 @@ Video conversion resumes by itself when the app reopens or the PC wakes up. The 
 | `server/import/extract.ts` | extracts only what is new |
 | `server/media/convert.ts` | converts HEVC videos to H.264 in the background |
 | `server/import/preview.ts` | shows deleted memories found in the zips |
+| `server/reveal.ts` | shows a file in the Explorer (Windows only) |
 | `server/pickFolder.ts` | opens the Windows folder picker (Windows only) |
 | `server/places.ts` | names the nearest town from a local list, without any online service |
 | `server/preferences.ts` | applies your preferences to duplicates |

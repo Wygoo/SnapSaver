@@ -5,6 +5,7 @@ import { DeleteDialog } from './DeleteDialog.tsx';
 import { closeMenus } from './Menu.tsx';
 import { SelectionBar } from './SelectionBar.tsx';
 import { Thumb } from './Thumb.tsx';
+import { useDeleteKey } from './useDeleteKey.ts';
 import { useSelection } from './useSelection.ts';
 import { Viewer } from './Viewer.tsx';
 
@@ -31,6 +32,9 @@ export function Gallery({ memories, onImport, onChange }: Props) {
   const [opened, setOpened] = useState<number | null>(null);
   const { selected, ranks, selecting, pick, clear, area } = useSelection(memories, scroller);
   const [deleting, setDeleting] = useState<PublicMemory[] | null>(null);
+  useDeleteKey(selecting && !deleting && opened === null, () => setDeleting(selected));
+  // The last media may have just been deleted: show the one before it.
+  const shown = opened === null ? -1 : Math.min(opened, memories.length - 1);
   const columns = Math.max(2, Math.floor((width + GAP) / (MIN_WIDTH + GAP)));
   const cell = (width - GAP * (columns - 1)) / columns;
   const rowHeight = (cell * 16) / 9 + GAP;
@@ -74,14 +78,14 @@ export function Gallery({ memories, onImport, onChange }: Props) {
       <div className={selecting ? 'gallery selecting' : 'gallery'}>
         <div className="scroller" ref={scroller} tabIndex={-1} onScroll={closeMenus} {...area}>
           {memories.length === 0 && (
-            <div className="center"><p>Ta galerie est vide.</p><button className="primary" onClick={onImport}>Importer mes memories</button></div>
+            <div className="center"><p>Ta galerie est vide.</p><button className="primary" onClick={onImport}>Importer mes médias</button></div>
           )}
           <div style={{ height: virtual.getTotalSize(), position: 'relative' }}>
             {width > 0 && visible.map((item) => {
               const row = rows[item.index]!;
               const style = { transform: `translateY(${item.start}px)`, height: item.size };
               if (row.type === 'month') {
-                return <h2 key={item.key} className="line month" style={style}>{row.label} <small>{plural(row.count, 'memory', 'memories')}</small></h2>;
+                return <h2 key={item.key} className="line month" style={style}><span>{row.label}</span> <small>{plural(row.count, 'média')}</small></h2>;
               }
               return (
                 <div key={item.key} className="line photos" data-row style={{ ...style, gap: GAP }}>
@@ -101,8 +105,9 @@ export function Gallery({ memories, onImport, onChange }: Props) {
               onClick={() => virtual.scrollToIndex(y.row, { align: 'start' })}>{y.year}</button>
           ))}
         </nav>
-        {opened !== null && memories[opened] && (
-          <Viewer memories={memories} index={opened} onMove={setOpened} onClose={close} />
+        {shown >= 0 && (
+          <Viewer memories={memories} index={shown} covered={deleting !== null} onMove={setOpened}
+            onDelete={(m) => setDeleting([m])} onClose={close} />
         )}
         {deleting && (
           <DeleteDialog memories={deleting} onClose={() => setDeleting(null)}
