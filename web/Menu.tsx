@@ -20,7 +20,9 @@ export function Menu({ label, items, className = '' }: { label: string; items: M
   }
   return (
     <>
-      <button ref={button} type="button" className={`more ${className}`} aria-label={label} popoverTarget={id}>⋮</button>
+      <button ref={button} type="button" className={`more ${className}`} aria-label={label} popoverTarget={id}>
+        <svg viewBox="0 0 4 18" width="4" height="18" fill="currentColor" aria-hidden="true"><circle cx="2" cy="2" r="2" /><circle cx="2" cy="9" r="2" /><circle cx="2" cy="16" r="2" /></svg>
+      </button>
       <div ref={list} id={id} popover="auto" className="menu" onBeforeToggle={(e) => { if (e.newState === 'open') place(); }}>
         {items.map((item) => (
           <button key={item.label} type="button" className={item.danger ? 'danger' : undefined}

@@ -1,6 +1,6 @@
 // The local API used by the interface.
 import { existsSync } from 'node:fs';
-import { basename, resolve } from 'node:path';
+import { basename } from 'node:path';
 import fastifyStatic from '@fastify/static';
 import Fastify, { type FastifyReply } from 'fastify';
 import { openDb, type Memory } from './db.ts';
@@ -9,12 +9,13 @@ import { classify } from './import/dedupe.ts';
 import { describeDeleted, findDeleted, importScan, summarize, type ImportReport, type Progress } from './import/extract.ts';
 import { missingByDay } from './import/match.ts';
 import { Previews } from './import/preview.ts';
-import { listZips, scanZips } from './import/scan.ts';
+import { knownParts, listZips, scanZips, summarizeZip } from './import/scan.ts';
 import { clearTemp, openLibrary, removeFiles } from './library.ts';
 import { Converter } from './media/convert.ts';
+import { pickFolder, type PickFolder } from './pickFolder.ts';
 import { placeName } from './places.ts';
 
-export interface Options { library: string; web?: string; defaultFolder: string; port: number; convert?: boolean; retryDelay?: number }
+export interface Options { library: string; web?: string; defaultFolder: string; port: number; convert?: boolean; retryDelay?: number; pickFolder?: PickFolder }
 
 interface ImportState { running: boolean; progress: Progress | null; report: ImportReport | null; error: string | null }
 
@@ -35,6 +36,8 @@ export async function createApp(options: Options) {
   const previews = new Previews(library);
   const state: ImportState = { running: false, progress: null, report: null, error: null };
   let importing: Promise<void> | null = null;
+  let picking: AbortController | null = null;
+  const importFolder = () => db.setting('importFolder') ?? options.defaultFolder;
   applyPreferences(db); // in case the app was killed right after an import
 
   const app = Fastify({ bodyLimit: 1_000_000, forceCloseConnections: true });
@@ -60,9 +63,8 @@ export async function createApp(options: Options) {
     serve: Boolean(options.web && existsSync(options.web)),
   });
 
-  async function selectedZips(body: { folder?: unknown; zips?: unknown }) {
-    if (typeof body?.folder !== 'string' || !body.folder.trim()) throw new UserError('Indique le dossier qui contient tes zips.');
-    const available = await listZips(resolve(body.folder.trim())).catch(() => {
+  async function selectedZips(body: { zips?: unknown }) {
+    const available = await listZips(importFolder()).catch(() => {
       throw new UserError('Ce dossier est introuvable.');
     });
     const wanted = Array.isArray(body.zips) ? new Set(body.zips) : null;
@@ -78,13 +80,28 @@ export async function createApp(options: Options) {
   };
 
   app.get('/api/state', async () => ({
-    defaultFolder: options.defaultFolder, library: library.root, import: state, ...db.counts(),
+    importFolder: importFolder(), library: library.root, import: state, ...db.counts(),
     preferences: readPreferences(db), pendingDuplicates: countPending(db),
   }));
-  app.get<{ Querystring: { folder?: string } }>('/api/zips', async (request) =>
-    (await selectedZips({ folder: request.query.folder })).map((zip) => basename(zip)));
+  /** Opens the Windows dialog on this PC. Answers once the user has chosen or cancelled. */
+  app.post('/api/import-folder', async () => {
+    if (picking) throw new UserError('La fenêtre est déjà ouverte : regarde derrière les autres fenêtres.');
+    picking = new AbortController();
+    try {
+      const folder = await (options.pickFolder ?? pickFolder)(importFolder(), picking.signal);
+      if (folder) db.saveSetting('importFolder', folder);
+      return { folder };
+    } finally {
+      picking = null;
+    }
+  });
+  app.get('/api/zips', async () => {
+    const zips = await listZips(importFolder()).catch(() => { throw new UserError('Ce dossier est introuvable. Choisis-en un autre.'); });
+    const isKnown = knownParts(db.sources());
+    return Promise.all(zips.map((zip) => summarizeZip(zip, isKnown)));
+  });
 
-  app.post<{ Body: { folder?: unknown; zips?: unknown } }>('/api/analyze', async (request) => {
+  app.post<{ Body: { zips?: unknown } }>('/api/analyze', async (request) => {
     const scan = await scanZips(await selectedZips(request.body)).catch((e: Error) => { throw new UserError(e.message); });
     try {
       const verdicts = classify(scan.memories, db.sources());
@@ -96,7 +113,7 @@ export async function createApp(options: Options) {
     }
   });
 
-  app.post<{ Body: { folder?: unknown; zips?: unknown; restore?: unknown } }>('/api/import', async (request, reply) => {
+  app.post<{ Body: { zips?: unknown; restore?: unknown } }>('/api/import', async (request, reply) => {
     if (state.running) throw new UserError('Un import est déjà en cours.');
     Object.assign(state, { running: true, progress: null, report: null, error: null } satisfies ImportState);
     let zips: string[];
@@ -197,6 +214,7 @@ export async function createApp(options: Options) {
     send(reply, await (previews.get(Number(request.params.id)) ?? null), library.temp));
 
   app.addHook('onClose', async () => {
+    picking?.abort();
     await converter.stop();
     db.close();
   });

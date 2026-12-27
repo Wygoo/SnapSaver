@@ -1,17 +1,22 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useState } from 'react';
 import { decideAll, DeletedDialog, type Decisions } from './DeletedDialog.tsx';
+import { ExportHelp } from './ExportHelp.tsx';
+import { Hint } from './Hint.tsx';
 import { PendingPreferences } from './Settings.tsx';
-import { get, gigabytes, plural, post, shortDate, type Analysis, type State } from './api.ts';
+import { ZipPicker } from './ZipPicker.tsx';
+import { get, gigabytes, plural, post, shortDate, type Analysis, type State, type ZipSummary } from './api.ts';
 
-interface Props { state: State; onChange: () => Promise<void>; onDone: (page: 'gallery' | 'duplicates') => void }
+interface Props { state: State; onChange: () => Promise<void>; onReview: () => void }
 
-export function Import({ state, onChange, onDone }: Props) {
-  const [folder, setFolder] = useState(state.defaultFolder);
-  const [zips, setZips] = useState<string[] | null>(null);
+export function Import({ state, onChange, onReview }: Props) {
+  const [zips, setZips] = useState<ZipSummary[] | null>(null);
+  const [listError, setListError] = useState('');
+  const [picking, setPicking] = useState(false);
   const [chosen, setChosen] = useState<Set<string>>(new Set());
   const [analysis, setAnalysis] = useState<Analysis | null>(null);
   const [decisions, setDecisions] = useState<Decisions>(new Map());
-  const [choosing, setChoosing] = useState(false);
+  /** Why the window about deleted media is open: before an import, or to revise the choices. */
+  const [choosing, setChoosing] = useState<'launch' | 'review' | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const { running, progress, report, error: importError } = state.import;
@@ -27,23 +32,30 @@ export function Import({ state, onChange, onDone }: Props) {
       setBusy(false);
     }
   }
-  const search = (event: FormEvent) => {
-    event.preventDefault();
-    void attempt(async () => {
-      setAnalysis(null);
-      setZips(null);
-      const found = await get<string[]>(`/api/zips?folder=${encodeURIComponent(folder)}`);
-      setZips(found);
-      setChosen(new Set(found));
-    });
-  };
-  const toggle = (zip: string) => {
-    const next = new Set(chosen);
-    if (!next.delete(zip)) next.add(zip);
+  // Listed again when the folder changes, and after an import since the zips are then known.
+  useEffect(() => {
+    if (running) return;
+    let alive = true;
+    setZips(null);
+    setListError('');
+    get<ZipSummary[]>('/api/zips').then((found) => { if (alive) setZips(found); }, (e: Error) => { if (alive) setListError(e.message); });
+    return () => { alive = false; };
+  }, [state.importFolder, state.sources, running]);
+  const choose = (next: Set<string>) => {
     setChosen(next);
     setAnalysis(null);
   };
-  const body = { folder, zips: [...chosen] };
+  const pickFolder = async () => {
+    setPicking(true);
+    await attempt(async () => {
+      const { folder } = await post<{ folder: string | null }>('/api/import-folder');
+      if (!folder) return;
+      choose(new Set());
+      await onChange();
+    });
+    setPicking(false);
+  };
+  const body = { zips: [...chosen] };
 
   if (running) {
     return (
@@ -66,41 +78,40 @@ export function Import({ state, onChange, onDone }: Props) {
     const automatic = preference === 'ignore' || preference === 'import';
     setAnalysis(found);
     setDecisions(automatic ? decideAll(found.deleted, preference === 'import') : new Map());
-    setChoosing(found.deleted.length > 0 && !automatic);
+    setChoosing(found.deleted.length > 0 && !automatic ? 'review' : null);
   });
-  const launch = () => {
-    if (undecided) return setChoosing(true);
+  const launch = (final: Decisions) => {
+    if (final.size < deleted.length) return setChoosing('launch');
     void attempt(async () => {
-      await post('/api/import', { ...body, restore: restored.map((m) => m.id) });
-      setAnalysis(null);
+      await post('/api/import', { ...body, restore: deleted.flatMap((m) => (final.get(m.id) ? [m.id] : [])) });
+      choose(new Set());
       await onChange();
     });
   };
   return (
     <main className="page">
       <h1>Importer des memories</h1>
-      <p>Indique le dossier où se trouvent les zips envoyés par Snapchat. Ils ne seront ni modifiés ni supprimés.</p>
-      <form className="row" onSubmit={search}>
-        <label className="grow">
-          Dossier des zips
-          <input value={folder} onChange={(e) => { setFolder(e.target.value); setZips(null); setAnalysis(null); }} spellCheck={false} />
-        </label>
-        <button disabled={busy}>Chercher les zips</button>
-      </form>
+      <p>Choisis le dossier où se trouvent les zips envoyés par Snapchat. Ils ne seront ni modifiés ni supprimés.</p>
+      <ExportHelp />
+      <div className="folder">
+        <div className="grow">
+          <strong>Dossier des zips</strong>
+          <code>{state.importFolder}</code>
+        </div>
+        <button disabled={busy} onClick={pickFolder}>{picking ? 'Choisis dans la fenêtre…' : 'Choisir le dossier'}</button>
+      </div>
 
-      {zips && (
-        <fieldset>
-          <legend>{plural(zips.length, 'zip trouvé', 'zips trouvés')}</legend>
-          {zips.map((zip) => (
-            <label key={zip} className="check">
-              <input type="checkbox" checked={chosen.has(zip)} onChange={() => toggle(zip)} /> {zip}
-            </label>
-          ))}
-          <button disabled={busy || !chosen.size} onClick={analyze}>
-            {busy ? 'Lecture…' : 'Analyser'}
-          </button>
-        </fieldset>
-      )}
+      {listError ? <p className="alert" role="alert">{listError}</p>
+        : !zips ? <p className="muted">Lecture du dossier…</p>
+          : !zips.length ? <p>Il n’y a aucun zip dans ce dossier.</p>
+            : (
+              <>
+                <ZipPicker zips={zips} chosen={chosen} onChoose={choose} />
+                <button className={analysis ? undefined : 'primary'} disabled={busy || !chosen.size} onClick={analyze}>
+                  {busy && !picking ? 'Lecture…' : 'Analyser'}
+                </button>
+              </>
+            )}
       {(error || importError) && <p className="alert" role="alert">{error || importError}</p>}
 
       {analysis && (
@@ -114,17 +125,21 @@ export function Import({ state, onChange, onDone }: Props) {
               <li>
                 {plural(deleted.length, 'média supprimé auparavant', 'médias supprimés auparavant')} : {restored.length} à importer,{' '}
                 {plural(decisions.size - restored.length, 'ignoré')}{undecided > 0 && `, ${undecided} à décider`}{' '}
-                <button className="small" onClick={() => setChoosing(true)}>{undecided ? 'Choisir' : 'Modifier'}</button>
+                <button className="small" onClick={() => setChoosing('review')}>{undecided ? 'Choisir' : 'Modifier'}</button>
               </li>
             )}
           </ul>
           {choosing && (
-            <DeletedDialog memories={deleted} state={state} decisions={decisions} onDecide={setDecisions} onChange={onChange}
-              onClose={() => setChoosing(false)} />
+            <DeletedDialog memories={deleted} state={state} onChange={onChange} onClose={() => setChoosing(null)}
+              onDone={(final) => {
+                setDecisions(final);
+                setChoosing(null);
+                if (choosing === 'launch') launch(final);
+              }} />
           )}
           {analysis.toReview > 0 && <PendingPreferences state={state} onChange={onChange} all />}
           {todo > 0
-            ? <button className="primary" disabled={busy} onClick={launch}>
+            ? <button className="primary" disabled={busy} onClick={() => launch(decisions)}>
                 Importer ({gigabytes(restored.reduce((sum, m) => sum + m.bytes, analysis.bytes))})
               </button>
             : <p>Tout est déjà dans ta galerie.</p>}
@@ -145,20 +160,21 @@ export function Import({ state, onChange, onDone }: Props) {
               <ul>{report.errors.map((e) => <li key={e.file}><code>{e.file}</code> : {e.message}</li>)}</ul>
             </details>
           )}
-          <div className="row">
-            <button className="primary" onClick={() => onDone('gallery')}>Voir la galerie</button>
-            {state.reviews > 0 && <button onClick={() => onDone('duplicates')}>Vérifier {plural(state.reviews, 'doublon')}</button>}
-          </div>
+          {state.reviews > 0 && <button className="primary" onClick={onReview}>Vérifier {plural(state.reviews, 'doublon')}</button>}
         </section>
       )}
       <Missing key={state.sources} />
       {(state.conversion.failed ?? 0) > 0 && (
         <p className="alert">
-          {plural(state.conversion.failed!, 'vidéo n’a pas pu être convertie', 'vidéos n’ont pas pu être converties')}. Les originaux sont conservés.{' '}
+          {plural(state.conversion.failed!, 'vidéo n’a pas pu être convertie', 'vidéos n’ont pas pu être converties')}. {state.conversion.failed! > 1 ? 'Les originaux sont conservés' : 'L’original est conservé'}.{' '}
           <button onClick={() => attempt(async () => { await post('/api/conversion/retry'); await onChange(); })}>Réessayer</button>
         </p>
       )}
-      <p className="muted">Ta bibliothèque : <code>{state.library}</code></p>
+      <p className="muted">
+        Ta bibliothèque{' '}
+        <Hint side="above" label="À quoi sert ce dossier ?" text="Les photos et les vidéos peuvent être retrouvées dans ce dossier." />
+        {' '}: <code>{state.library}</code>
+      </p>
     </main>
   );
 }
@@ -171,7 +187,9 @@ function Missing() {
   return (
     <section className="card">
       <h2>{plural(total, 'memory manquante', 'memories manquantes')}</h2>
-      <p>Snapchat les liste, mais elles ne sont dans aucun zip importé. Il te manque peut-être un zip.</p>
+      <p>
+        {total > 1 ? 'Snapchat les liste, mais elles ne sont' : 'Snapchat la liste, mais elle n’est'} dans aucun zip importé. Il te manque peut-être un zip.
+      </p>
       <details>
         <summary>Voir les dates</summary>
         <ul className="columns">{days.map((d) => <li key={d.day}>{shortDate(d.day)} : {d.count}</li>)}</ul>

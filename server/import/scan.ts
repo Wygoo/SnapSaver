@@ -54,8 +54,7 @@ export function parseHistory(text: string): HistoryRow[] {
 
 /** Reads one file of a zip without keeping the zip open: Windows would prevent the user from moving it. */
 export async function openPart({ zip, entry }: ZipPart) {
-  const file = await new Promise<yauzl.ZipFile>((resolve, reject) =>
-    yauzl.open(zip, { lazyEntries: true, autoClose: false }, (error, f) => (error ? reject(error) : resolve(f))));
+  const file = await openZip(zip);
   try {
     return await new Promise<Readable>((resolve, reject) =>
       file.openReadStream(entry, (error, stream) => (error ? reject(error) : resolve(stream))));
@@ -70,6 +69,84 @@ async function readAll(stream: Readable) {
   return Buffer.concat(chunks).toString('utf8');
 }
 
+interface ZipDirectory {
+  file: yauzl.ZipFile;
+  media: { date: string; uuid: string; role: 'main' | 'overlay'; entry: yauzl.Entry }[];
+  history: yauzl.Entry | null;
+  unknown: string[];
+}
+
+const openZip = (zip: string) => new Promise<yauzl.ZipFile>((resolve, reject) =>
+  yauzl.open(zip, { lazyEntries: true, autoClose: false }, (error, file) => (error ? reject(error) : resolve(file))));
+
+/** Lists what a zip contains without extracting anything. The caller closes the file. */
+async function readDirectory(zip: string): Promise<ZipDirectory> {
+  const file = await openZip(zip);
+  const directory: ZipDirectory = { file, media: [], history: null, unknown: [] };
+  try {
+    await new Promise<void>((resolve, reject) => {
+      file.on('error', reject);
+      file.on('end', resolve);
+      file.on('entry', (entry: yauzl.Entry) => {
+        const name = entry.fileName;
+        const match = MEDIA.exec(name);
+        if (match) {
+          const [, date, uuid, role] = match as unknown as [string, string, string, string];
+          directory.media.push({ date, uuid: uuid.toLowerCase(), role: role.toLowerCase() as 'main' | 'overlay', entry });
+        } else if (HISTORY.test(name)) directory.history = entry;
+        else if (/^memories\/.+/.test(name) && !/\.html$|\/$/.test(name)) directory.unknown.push(name);
+        file.readEntry();
+      });
+      file.readEntry();
+    });
+  } catch (error) {
+    file.close();
+    throw error;
+  }
+  return directory;
+}
+
+export interface ZipSummary {
+  name: string;
+  /** 'other' is not a memories export. */
+  state: 'readable' | 'other' | 'damaged';
+  media: number;
+  /** Media of this zip that were never imported. */
+  added: number;
+}
+
+/** Compares a zip with the registry, whatever its name: a renamed copy is still recognised. */
+export async function summarizeZip(zip: string, isKnown: (part: ZipPartIdentity) => boolean): Promise<ZipSummary> {
+  const name = basename(zip);
+  try {
+    const { file, media, history } = await readDirectory(zip);
+    file.close();
+    const all = new Set<string>();
+    const added = new Set<string>();
+    for (const { date, uuid, role, entry } of media) {
+      const key = `${date}_${uuid}`;
+      all.add(key);
+      if (!isKnown({ date, uuid, role, size: entry.uncompressedSize, crc: entry.crc32 })) added.add(key);
+    }
+    return { name, state: media.length || history ? 'readable' : 'other', media: all.size, added: added.size };
+  } catch {
+    return { name, state: 'damaged', media: 0, added: 0 };
+  }
+}
+
+export interface ZipPartIdentity { date: string; uuid: string; role: 'main' | 'overlay'; size: number; crc: number }
+const partKey = (p: ZipPartIdentity) => `${p.date}/${p.uuid}/${p.role}/${p.size}/${p.crc}`;
+
+/** Recognises the parts already imported. The media and its overlay count separately: they may come from two zips. */
+export function knownParts(registry: Source[]) {
+  const keys = new Set<string>();
+  for (const { date, uuid, mainSize, mainCrc, overlaySize, overlayCrc } of registry) {
+    keys.add(partKey({ date, uuid, role: 'main', size: mainSize, crc: mainCrc }));
+    if (overlaySize !== null && overlayCrc !== null) keys.add(partKey({ date, uuid, role: 'overlay', size: overlaySize, crc: overlayCrc }));
+  }
+  return (part: ZipPartIdentity) => keys.has(partKey(part));
+}
+
 export async function scanZips(zips: string[]): Promise<Scan> {
   const files = new Map<string, yauzl.ZipFile>();
   const groups = new Map<string, { date: string; uuid: string; main?: ZipPart; overlay?: ZipPart }>();
@@ -82,29 +159,16 @@ export async function scanZips(zips: string[]): Promise<Scan> {
   const close = () => files.forEach((file) => file.close());
 
   const readZip = async (zip: string) => {
-    const file = await new Promise<yauzl.ZipFile>((resolve, reject) =>
-      yauzl.open(zip, { lazyEntries: true, autoClose: false }, (error, f) => (error ? reject(error) : resolve(f))));
-    files.set(zip, file);
-    let historyEntry: yauzl.Entry | undefined;
-    await new Promise<void>((resolve, reject) => {
-      file.on('error', reject);
-      file.on('end', resolve);
-      file.on('entry', (entry: yauzl.Entry) => {
-        const name = entry.fileName;
-        const match = MEDIA.exec(name);
-        if (match) {
-          const [, date, uuid, role] = match as unknown as [string, string, string, string];
-          const key = `${exportName(zip)}/${date}_${uuid.toLowerCase()}`;
-          const group = groups.get(key) ?? { date, uuid: uuid.toLowerCase() };
-          group[role.toLowerCase() as 'main' | 'overlay'] = { zip, entry };
-          groups.set(key, group);
-        } else if (HISTORY.test(name)) historyEntry = entry;
-        else if (/^memories\/.+/.test(name) && !/\.html$|\/$/.test(name)) unknown.push(name);
-        file.readEntry();
-      });
-      file.readEntry();
-    });
-    if (historyEntry) histories.push(parseHistory(await readAll(await open({ zip, entry: historyEntry }))));
+    const directory = await readDirectory(zip);
+    files.set(zip, directory.file);
+    unknown.push(...directory.unknown);
+    for (const { date, uuid, role, entry } of directory.media) {
+      const key = `${exportName(zip)}/${date}_${uuid}`;
+      const group = groups.get(key) ?? { date, uuid };
+      group[role] = { zip, entry };
+      groups.set(key, group);
+    }
+    if (directory.history) histories.push(parseHistory(await readAll(await open({ zip, entry: directory.history }))));
   };
 
   try {

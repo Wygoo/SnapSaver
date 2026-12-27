@@ -1,12 +1,14 @@
 import type { PublicMemory } from '../server/app.ts';
+import type { ZipSummary } from '../server/import/scan.ts';
 import type { Reason } from '../server/db.ts';
 import type { DuplicateKind, PreferenceName, Preferences } from '../server/preferences.ts';
 import type { DeletedMemory, ImportReport, Progress, Summary } from '../server/import/extract.ts';
 
-export type { PublicMemory, Reason, DeletedMemory, ImportReport, DuplicateKind, PreferenceName, Preferences };
+export type { PublicMemory, ZipSummary, Reason, DeletedMemory, ImportReport, DuplicateKind, PreferenceName, Preferences };
 export type Analysis = Summary & { deleted: DeletedMemory[]; ignored: string[] };
 export interface State {
-  defaultFolder: string;
+  /** Where the zips are looked for. */
+  importFolder: string;
   library: string;
   import: { running: boolean; progress: Progress | null; report: ImportReport | null; error: string | null };
   active: number;

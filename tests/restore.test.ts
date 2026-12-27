@@ -2,13 +2,13 @@ import { describe, expect, it } from 'vitest';
 import type { PublicMemory } from '../server/app.ts';
 import type { DeletedMemory, Summary } from '../server/import/extract.ts';
 import { jpg, main, over, overlay, video } from './fixtures.ts';
-import { api, app, files, host, importAll, list, temp, useApp, zip } from './harness.ts';
+import { api, app, files, host, importAll, list, useApp, zip } from './harness.ts';
 
 useApp();
 
 const day = (n: number) => `2024-01-0${n} 10:00:00`;
 const remove = (...ids: number[]) => api('POST', '/api/memories/delete', { ids });
-const analyze = async () => (await api<Summary & { deleted: DeletedMemory[] }>('POST', '/api/analyze', { folder: temp.dir })).body;
+const analyze = async () => (await api<Summary & { deleted: DeletedMemory[] }>('POST', '/api/analyze', {})).body;
 const status = async (url: string) => (await app.inject({ url, headers: { host } })).statusCode;
 
 describe('importing deleted memories again', () => {

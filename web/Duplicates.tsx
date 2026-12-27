@@ -90,7 +90,7 @@ export function Duplicates({ state, onChange }: { state: State; onChange: () => 
               <h2>{plural(hidden.length, 'version écartée', 'versions écartées')}</h2>
               <button onClick={selectAll} disabled={selected.length === hidden.length}>Tout sélectionner</button>
             </div>
-            <p className="muted">Elles n’apparaissent plus dans la galerie, mais rien n’est effacé.</p>
+            <p className="muted">{hidden.length > 1 ? 'Elles n’apparaissent' : 'Elle n’apparaît'} plus dans la galerie, mais rien n’est effacé.</p>
             <div className="thumbs">
               {hidden.map((m, i) => (
                 <figure key={m.id}>

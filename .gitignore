@@ -14,3 +14,5 @@ bibliotheque/
 *.webp
 memories_history.json
 .claude/
+# Raw help screenshots: they show a real account. Only the edited copies in web/help are published.
+photos aide/

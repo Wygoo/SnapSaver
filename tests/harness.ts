@@ -12,9 +12,12 @@ export let temp: ReturnType<typeof tempDir>;
 export let app: Server['app'];
 let importFinished: Server['importFinished'];
 
+/** What the user picks in the folder dialog. */
+export const picked: { folder: string | null } = { folder: null };
+
 export async function start(convert = false) {
   ({ app, importFinished } = await createApp({
-    library: join(temp.dir, 'library'), defaultFolder: temp.dir, port: 4321, convert, retryDelay: 10,
+    library: join(temp.dir, 'library'), defaultFolder: temp.dir, port: 4321, convert, retryDelay: 10, pickFolder: async () => picked.folder,
   }));
 }
 export const zip = (name: string, files: FakeFile[]) => writeZip(join(temp.dir, name), files);
@@ -23,7 +26,7 @@ export async function api<T>(method: 'GET' | 'POST', url: string, payload?: obje
   return { status: response.statusCode, body: response.json() as T };
 }
 export async function importAll(zips?: string[], restore?: number[]) {
-  expect((await api('POST', '/api/import', { folder: temp.dir, zips, restore })).status).toBe(202);
+  expect((await api('POST', '/api/import', { zips, restore })).status).toBe(202);
   await importFinished();
   const { body } = await api<{ import: { report: ImportReport | null; error: string | null } }>('GET', '/api/state');
   expect(body.import.error).toBeNull();

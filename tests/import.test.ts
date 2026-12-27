@@ -55,7 +55,7 @@ describe('import', () => {
     await importAll();
     const before = files('media');
     await zip('mydata~2.zip', [main(2, green, '2024-01-02 10:00:00'), main(3, blue, '2024-01-03 10:00:00')]);
-    expect((await api('POST', '/api/analyze', { folder: temp.dir, zips: ['mydata~2.zip'] })).body)
+    expect((await api('POST', '/api/analyze', { zips: ['mydata~2.zip'] })).body)
       .toMatchObject({ total: 2, added: 1, known: 1, toReview: 0 });
     expect(await importAll(['mydata~2.zip'])).toMatchObject({ added: 1, known: 1 });
     expect(await list()).toHaveLength(3);
@@ -81,7 +81,7 @@ describe('import', () => {
 
   it('refuses a damaged zip with a clear message', async () => {
     writeFileSync(join(temp.dir, 'broken.zip'), 'nothing');
-    const { status, body } = await api<{ error: string }>('POST', '/api/analyze', { folder: temp.dir });
+    const { status, body } = await api<{ error: string }>('POST', '/api/analyze', {});
     expect(status).toBe(400);
     expect(body.error).toContain('broken.zip');
   });

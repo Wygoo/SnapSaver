@@ -14,26 +14,26 @@ const IMPORT_ALL = 'Importer tous les médias supprimés précédemment';
 interface Props {
   memories: DeletedMemory[];
   state: State;
-  decisions: Decisions;
-  onDecide: (decisions: Decisions) => void;
   onChange: () => Promise<void>;
+  /** Called once every memory has an answer: the window has no button to close it halfway. */
+  onDone: (decisions: Decisions) => void;
+  /** Escape: nothing is decided. */
   onClose: () => void;
 }
 
-export function DeletedDialog({ memories, state, decisions, onDecide, onChange, onClose }: Props) {
+export function DeletedDialog({ memories, state, onChange, onDone, onClose }: Props) {
   const dialog = useModal();
   const body = useRef<HTMLDivElement>(null);
-  // Opened again after the last choice, the window stays until the user closes it.
-  const [revising] = useState(decisions.size === memories.length);
-  const [asking, setAsking] = useState(state.preferences.deletedMemories === null && decisions.size === 0);
+  const [decisions, setDecisions] = useState<Decisions>(new Map());
+  const [asking, setAsking] = useState(state.preferences.deletedMemories === null);
   const [remember, setRemember] = useState(false);
   const [error, setError] = useState('');
   const { selected, ranks, selecting, pick, clear, selectAll, area } = useSelection(memories, body);
   const left = memories.length - decisions.size;
 
   function decide(next: Decisions) {
-    onDecide(next);
-    if (next.size === memories.length && !revising) onClose();
+    if (next.size === memories.length) onDone(next);
+    else setDecisions(next);
   }
   function decideSelection(bringBack: boolean) {
     decide(new Map([...decisions, ...decideAll(selected, bringBack)]));
@@ -49,10 +49,7 @@ export function DeletedDialog({ memories, state, decisions, onDecide, onChange, 
       }
     }
     if (value === 'ask') setAsking(false);
-    else {
-      onDecide(decideAll(memories, value === 'import'));
-      onClose();
-    }
+    else onDone(decideAll(memories, value === 'import'));
   }
   function cancel() {
     if (selecting) clear();
@@ -61,14 +58,14 @@ export function DeletedDialog({ memories, state, decisions, onDecide, onChange, 
 
   return (
     <dialog ref={dialog} className={asking ? 'confirm' : 'window'} aria-labelledby="deleted-title" onCancel={(e) => { e.preventDefault(); cancel(); }}>
-      <div className="window-head">
-        <h2 id="deleted-title">{plural(memories.length, 'média supprimé auparavant', 'médias supprimés auparavant')}</h2>
-        {!asking && <button onClick={onClose}>{left ? 'Plus tard' : 'Terminé'}</button>}
-      </div>
+      <h2 id="deleted-title">{plural(memories.length, 'média supprimé auparavant', 'médias supprimés auparavant')}</h2>
       {error && <p className="alert" role="alert">{error}</p>}
       {asking ? (
         <>
-          <p>Tes zips contiennent des médias que tu as supprimés de ta galerie. Que veux-tu en faire ?</p>
+          <p>
+            {memories.length > 1 ? 'Tes zips contiennent des médias que tu as supprimés' : 'Tes zips contiennent un média que tu as supprimé'} de ta galerie. Que
+            veux-tu en faire ?
+          </p>
           <div className="stack">
             <button onClick={() => answer('ignore')}>{IGNORE_ALL}</button>
             <button onClick={() => answer('import')}>{IMPORT_ALL}</button>
@@ -79,7 +76,7 @@ export function DeletedDialog({ memories, state, decisions, onDecide, onChange, 
       ) : (
         <>
           <p>
-            {left ? `Sélectionne des médias, puis choisis de les importer ou de les ignorer. ${plural(left, 'média')} à décider.` : 'Tout est décidé. Tu peux encore changer d’avis.'}
+            Sélectionne des médias, puis choisis de les importer ou de les ignorer. Encore {plural(left, 'média')} à traiter.
           </p>
           <div className="row">
             <button onClick={() => decide(decideAll(memories, false))}>{IGNORE_ALL}</button>

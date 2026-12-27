@@ -1,8 +1,9 @@
 import { StrictMode, useCallback, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { get, number, type PublicMemory, type State } from './api.ts';
+import { get, number, plural, type PublicMemory, type State } from './api.ts';
 import { Duplicates } from './Duplicates.tsx';
 import { Gallery } from './Gallery.tsx';
+import { Hint } from './Hint.tsx';
 import { Import } from './Import.tsx';
 import { Settings } from './Settings.tsx';
 import './style.css';
@@ -55,8 +56,10 @@ function App() {
         </nav>
         <div className="header-end">
         {waiting > 0 && (
-          <span className="status" title="La galerie reste utilisable pendant ce temps">
-            Conversion des vidéos : {number(waiting)} restantes
+          <span className="status">
+            Conversion des vidéos : {plural(waiting, 'restante')}{' '}
+            <Hint side="below" label="À quoi sert la conversion ?"
+              text="Tes vidéos sont préparées pour être lues partout. Ça se fait en arrière-plan : tu peux continuer à utiliser l’app. Si tu la fermes ou si le PC se met en veille, ça reprendra à la réouverture ou au réveil." />
           </span>
         )}
         <button className="tab icon" aria-label="Paramètres" title="Paramètres" aria-current={current === 'settings' ? 'page' : undefined}
@@ -67,7 +70,7 @@ function App() {
       {current === 'gallery' && <Gallery memories={memories} onImport={() => setPage('import')} onChange={refreshAll} />}
       {current === 'duplicates' && <Duplicates state={state} onChange={refreshState} />}
       {current === 'settings' && <Settings state={state} onChange={refreshState} onOpen={() => setPage('duplicates')} />}
-      {current === 'import' && <Import state={state} onChange={refreshState} onDone={setPage} />}
+      {current === 'import' && <Import state={state} onChange={refreshState} onReview={() => setPage('duplicates')} />}
     </>
   );
 }
