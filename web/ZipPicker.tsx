@@ -22,7 +22,7 @@ export function ZipPicker({ zips, chosen, onChoose }: Props) {
     onChoose(next);
   };
   return (
-    <details className="zips" open>
+    <details className="zips">
       <summary>{plural(zips.length, 'zip trouvé', 'zips trouvés')}</summary>
       {fresh.length > 1 && (
         <button className="small" disabled={fresh.every((zip) => chosen.has(zip.name))}
