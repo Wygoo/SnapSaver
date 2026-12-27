@@ -2,7 +2,7 @@ import { useId, useRef } from 'react';
 
 export interface MenuItem { label: string; danger?: boolean; onSelect: () => void }
 
-const WIDTH = 190;
+const WIDTH = 220;
 
 /** The "⋮" button and its options. The native popover closes by itself on Escape or an outside click. */
 export function Menu({ label, items, className = '' }: { label: string; items: MenuItem[]; className?: string }) {

@@ -1,5 +1,6 @@
 // The local API used by the interface.
 import { existsSync } from 'node:fs';
+import { constants, copyFile, writeFile } from 'node:fs/promises';
 import { basename, extname, join } from 'node:path';
 import fastifyStatic from '@fastify/static';
 import Fastify, { type FastifyReply } from 'fastify';
@@ -14,7 +15,7 @@ import { knownParts, listZips, scanZips, summarizeZip } from './import/scan.ts';
 import { clearTemp, openLibrary, removeFiles } from './library.ts';
 import { Converter } from './media/convert.ts';
 import { mergePhoto } from './media/thumbs.ts';
-import { pickFolder, type PickFolder } from './pickFolder.ts';
+import { pickFolder, type PickFolder, type PickRequest } from './pickFolder.ts';
 import { placeName } from './places.ts';
 import { reveal, type Reveal } from './reveal.ts';
 
@@ -95,16 +96,19 @@ export async function createApp(options: Options) {
     preferences: readPreferences(db), pendingDuplicates: countPending(db),
   }));
   /** Opens the Windows dialog on this PC. Answers once the user has chosen or cancelled. */
-  app.post('/api/import-folder', async () => {
+  async function askFolder(request: PickRequest) {
     if (picking) throw new UserError('La fenêtre est déjà ouverte : regarde derrière les autres fenêtres.');
     picking = new AbortController();
     try {
-      const folder = await (options.pickFolder ?? pickFolder)(importFolder(), picking.signal);
-      if (folder) db.saveSetting('importFolder', folder);
-      return { folder };
+      return await (options.pickFolder ?? pickFolder)(request, picking.signal);
     } finally {
       picking = null;
     }
+  }
+  app.post('/api/import-folder', async () => {
+    const folder = await askFolder({ purpose: 'zips', start: importFolder() });
+    if (folder) db.saveSetting('importFolder', folder);
+    return { folder };
   });
   app.get('/api/zips', async () => {
     const zips = await listZips(importFolder()).catch(() => { throw new UserError('Ce dossier est introuvable. Choisis-en un autre.'); });
@@ -235,14 +239,27 @@ export async function createApp(options: Options) {
   app.get<ById>('/files/overlay/:id', (request, reply) => send(reply, memoryOr404(request.params.id).overlayFile, library.overlays));
   app.get<ById>('/files/thumb/:id', (request, reply) => send(reply, memoryOr404(request.params.id).thumbFile, library.thumbs));
 
-  /** A copy for the user to keep, named after its date. `texts=1` lays the texts and drawings on a photo. */
-  app.get<ById & { Querystring: { texts?: string } }>('/files/copy/:id', async (request, reply) => {
-    const memory = memoryOr404(request.params.id);
-    const merge = request.query.texts === '1' && memory.kind === 'photo' && memory.overlayFile !== null;
-    const extension = merge ? '.jpg' : extname(memory.mainFile);
-    reply.header('Content-Disposition', `attachment; filename="${fileDate(memory.takenAt)}${extension}"`);
-    if (!merge) return send(reply, memory.mainFile, library.media);
-    return reply.type('image/jpeg').send(await mergePhoto(join(library.media, memory.mainFile), join(library.overlays, memory.overlayFile!)));
+  /** Asks where to put a copy, named after its date. `texts` lays the texts and drawings on a photo. */
+  app.post<ById & { Body: { texts?: unknown } }>('/api/memories/:id/save', async (request) => {
+    memoryOr404(request.params.id);
+    const folder = await askFolder({ purpose: 'save' });
+    if (!folder) return { folder: null };
+    const memory = memoryOr404(request.params.id); // it may have changed while the dialog was open
+    const media = join(library.media, memory.mainFile);
+    const merge = request.body?.texts === true && memory.kind === 'photo' && memory.overlayFile !== null;
+    const merged = merge ? await mergePhoto(media, join(library.overlays, memory.overlayFile!)) : null;
+    const extension = merged ? '.jpg' : extname(memory.mainFile);
+    // Never replaces a file: "(2)", "(3)"... are added to the name when it is taken.
+    for (let n = 1; ; n++) {
+      const file = join(folder, `${fileDate(memory.takenAt)}${n > 1 ? ` (${n})` : ''}${extension}`);
+      try {
+        await (merged ? writeFile(file, merged, { flag: 'wx' }) : copyFile(media, file, constants.COPYFILE_EXCL));
+        return { folder };
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === 'EEXIST') continue;
+        throw new UserError(userMessage(error, 'Impossible d’enregistrer dans ce dossier. Choisis-en un autre.'));
+      }
+    }
   });
   app.post<ById>('/api/memories/:id/reveal', async (request) => {
     await (options.reveal ?? reveal)(join(library.media, memoryOr404(request.params.id).mainFile));

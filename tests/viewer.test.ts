@@ -1,35 +1,46 @@
+import { mkdirSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import sharp from 'sharp';
 import { describe, expect, it } from 'vitest';
 import type { PublicMemory } from '../server/app.ts';
 import { jpg, main, over, overlay, video } from './fixtures.ts';
-import { api, app, files, host, importAll, list, revealed, temp, useApp, zip } from './harness.ts';
+import { api, app, files, host, importAll, list, picked, revealed, temp, useApp, zip } from './harness.ts';
 
 useApp();
 
 const day = (n: number) => `2024-01-0${n} 10:00:00`;
-const download = (url: string) => app.inject({ url, headers: { host } });
 
 describe('keeping a copy', () => {
-  it('saves a photo with or without its texts, and a video as it is', async () => {
+  it('saves a photo with or without its texts, and a video as it is, without replacing anything', async () => {
     const blue = await jpg('blue');
     const clip = video('libx264');
     await zip('a.zip', [main(1, blue, day(1)), over(1, await overlay('white'), day(1)), main(2, clip, day(2), 'mp4'), over(2, await overlay('white'), day(2))]);
     await importAll();
     const [movie, photo] = await list();
+    const folder = join(temp.dir, 'copies');
+    mkdirSync(folder);
+    const save = (id: number, texts: boolean) => api('POST', `/api/memories/${id}/save`, { texts });
 
-    const merged = await download(`/files/copy/${photo!.id}?texts=1`);
-    expect(merged.headers['content-type']).toBe('image/jpeg');
-    expect(merged.headers['content-disposition']).toMatch(/^attachment; filename="2024-01-0[12]_\d\d-00-00\.jpg"$/);
-    const { data, info } = await sharp(merged.rawPayload).raw().toBuffer({ resolveWithObject: true });
+    picked.folder = null;
+    expect((await save(photo!.id, true)).body).toEqual({ folder: null });
+    expect(readdirSync(folder)).toEqual([]);
+
+    picked.folder = folder;
+    expect((await save(photo!.id, true)).body).toEqual({ folder });
+    expect(picked.request).toEqual({ purpose: 'save' });
+    const [merged] = readdirSync(folder);
+    expect(merged).toMatch(/^2024-01-0[12]_\d\d-00-00\.jpg$/);
+    const { data, info } = await sharp(readFileSync(join(folder, merged!))).raw().toBuffer({ resolveWithObject: true });
     expect([info.width, info.height]).toEqual([90, 160]);
     expect(Math.min(...data.subarray(0, 3))).toBeGreaterThan(245);
 
-    expect((await download(`/files/copy/${photo!.id}?texts=0`)).rawPayload.equals(blue)).toBe(true);
-    const saved = await download(`/files/copy/${movie!.id}?texts=1`);
-    expect(saved.headers['content-disposition']).toMatch(/\.mp4"$/);
-    expect(saved.rawPayload.equals(clip)).toBe(true);
-    expect((await download('/files/copy/999')).statusCode).toBe(404);
+    await save(photo!.id, false);
+    expect(readFileSync(join(folder, merged!.replace('.jpg', ' (2).jpg'))).equals(blue)).toBe(true);
+    await save(movie!.id, true);
+    expect(readFileSync(join(folder, readdirSync(folder).find((f) => f.endsWith('.mp4'))!)).equals(clip)).toBe(true);
+    expect((await save(999, true)).status).toBe(404);
+    picked.folder = join(temp.dir, 'gone');
+    expect((await save(photo!.id, true)).status).toBe(400);
   });
 
   it('shows the file of a memory in its folder, but never a deleted one', async () => {

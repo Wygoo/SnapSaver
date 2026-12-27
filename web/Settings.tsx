@@ -53,17 +53,14 @@ function PreferenceForm({ name, state, onChange }: Props & { name: PreferenceNam
   const { title, choices } = FORMS[name];
   const saved = state.preferences[name];
   const [saving, setSaving] = useState<string | null>(null);
-  const [message, setMessage] = useState('');
   const [error, setError] = useState('');
 
   async function save(value: string) {
     setSaving(value);
-    setMessage('');
     setError('');
     try {
-      const { settled } = await post<{ settled: number }>('/api/preferences', { name, value });
+      await post('/api/preferences', { name, value });
       await onChange();
-      setMessage(settled > 0 ? `Enregistré. ${plural(settled, 'doublon réglé', 'doublons réglés')}.` : 'Enregistré.');
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -73,15 +70,11 @@ function PreferenceForm({ name, state, onChange }: Props & { name: PreferenceNam
   return (
     <fieldset>
       <legend>{title}</legend>
-      <div className="choices">
-        {choices.map(({ value, label }) => (
-          <label key={value}>
-            <input type="radio" name={name} checked={(saving ?? saved) === value} onChange={() => save(value)} />
-            <span>{label}</span>
-          </label>
-        ))}
-      </div>
-      <p role="status" className="saved">{message}</p>
+      {choices.map(({ value, label }) => (
+        <label key={value} className="check">
+          <input type="radio" name={name} checked={(saving ?? saved) === value} onChange={() => save(value)} /> {label}
+        </label>
+      ))}
       {error && <p className="alert" role="alert">{error}</p>}
     </fieldset>
   );

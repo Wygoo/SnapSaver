@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, expect } from 'vitest';
 import { createApp, type PublicMemory } from '../server/app.ts';
 import type { ImportReport } from '../server/import/extract.ts';
+import type { PickRequest } from '../server/pickFolder.ts';
 import { tempDir, writeZip, type FakeFile } from './fixtures.ts';
 
 type Server = Awaited<ReturnType<typeof createApp>>;
@@ -13,14 +14,14 @@ export let app: Server['app'];
 let importFinished: Server['importFinished'];
 
 /** What the user picks in the folder dialog. */
-export const picked: { folder: string | null } = { folder: null };
+export const picked: { folder: string | null; request: PickRequest | null } = { folder: null, request: null };
 
 /** The files the app asked the Explorer to show. */
 export const revealed: string[] = [];
 
 export async function start(convert = false) {
   ({ app, importFinished } = await createApp({
-    library: join(temp.dir, 'library'), defaultFolder: temp.dir, port: 4321, convert, retryDelay: 10, pickFolder: async () => picked.folder,
+    library: join(temp.dir, 'library'), defaultFolder: temp.dir, port: 4321, convert, retryDelay: 10, pickFolder: async (request) => { picked.request = request; return picked.folder; },
     reveal: async (file) => { revealed.push(file); },
   }));
 }

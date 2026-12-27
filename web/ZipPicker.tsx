@@ -22,8 +22,8 @@ export function ZipPicker({ zips, chosen, onChoose }: Props) {
     onChoose(next);
   };
   return (
-    <fieldset className="zips">
-      <legend>{plural(zips.length, 'zip trouvé', 'zips trouvés')}</legend>
+    <details className="zips" open>
+      <summary>{plural(zips.length, 'zip trouvé', 'zips trouvés')}</summary>
       {fresh.length > 1 && (
         <button className="small" disabled={fresh.every((zip) => chosen.has(zip.name))}
           onClick={() => onChoose(new Set([...chosen, ...fresh.map((zip) => zip.name)]))}>
@@ -41,6 +41,6 @@ export function ZipPicker({ zips, chosen, onChoose }: Props) {
         );
       })}
       {fresh.length > 1 && <p className="muted">Coche tous les zips d’un même envoi : une photo et son texte sont parfois dans deux zips différents.</p>}
-    </fieldset>
+    </details>
   );
 }

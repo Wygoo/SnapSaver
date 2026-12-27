@@ -192,9 +192,8 @@ export function Import({ state, onChange, onReview }: Props) {
         </p>
       )}
       <p className="muted path">
-        Ta bibliothèque{' '}
         <Hint side="above" label="À quoi sert ce dossier ?" text="Les photos et les vidéos peuvent être retrouvées dans ce dossier." />
-        {' '}: <code>{state.library}</code>
+        {' '}Ta bibliothèque : <code>{state.library}</code>
       </p>
     </main>
   );

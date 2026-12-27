@@ -60,7 +60,7 @@ app/
     library.ts      library folders, file removal
     preferences.ts  the preferences, and the duplicates they settle alone
     places.ts       nearest town (regionNames.ts: French names of French regions)
-    pickFolder.ts   Windows folder dialog, through pickFolder.ps1
+    pickFolder.ts   Windows folder dialog, through pickFolder.ps1 (a file dialog when the zips must be visible)
     reveal.ts       shows a file in the Explorer
     errors.ts       UserError and userMessage(): what the user reads when something fails
     import/  scan.ts  match.ts  dedupe.ts  extract.ts  preview.ts
@@ -96,6 +96,7 @@ The interface imports only **types** from the server, never code. There is no ro
 | `GET /api/memories`, `/api/memories/:id` | active memories |
 | `GET /api/memories/:id/place`, `/duplicates` | place name; versions kept in its place |
 | `POST /api/memories/:id/prioritize` | converts this video first |
+| `POST /api/memories/:id/save` `{texts}` | asks for a folder (Downloads first), then writes a copy named after the date. `texts` merges the overlay into a photo |
 | `POST /api/memories/:id/reveal` | selects the file in the Explorer |
 | `POST /api/memories/delete` `{ids}` | permanent deletion from the library |
 | `GET /api/duplicates`, `POST /api/duplicates/:id` `{keep}` | open reviews; answer |
@@ -104,7 +105,6 @@ The interface imports only **types** from the server, never code. There is no ro
 | `POST /api/preferences` `{name, value}` | saves, and settles the duplicates concerned |
 | `POST /api/conversion/retry` | retries failed videos |
 | `GET /files/{media,overlay,thumb,deleted}/:id` | the files. `deleted`: thumbnails from the last analysis, kept in memory and never written to the library |
-| `GET /files/copy/:id?texts=1` | download named after the date; `texts=1` merges the overlay into a photo |
 
 **Security.** The server listens on `127.0.0.1` only, and refuses requests whose `Host`, `Origin` or `Sec-Fetch-Site` is not the app: a website open in another tab must not be able to read the photos. Keep this check for every new route.
 

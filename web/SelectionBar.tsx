@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, type RefObject } from 'react';
 import { plural } from './api.ts';
-import type { MenuItem } from './Menu.tsx';
+import { Menu, type MenuItem } from './Menu.tsx';
 
 interface Props { count: number; items: MenuItem[]; scroller: RefObject<HTMLElement | null>; onCancel: () => void }
 
@@ -17,11 +17,9 @@ export function SelectionBar({ count, items, scroller, onCancel }: Props) {
   }, [scroller]);
   return (
     <div className="selection" ref={bar} role="region" aria-label="Sélection">
+      <Menu label="Options de la sélection" items={items} />
       <span role="status">{plural(count, 'média sélectionné', 'médias sélectionnés')}</span>
-      {items.map((item) => (
-        <button key={item.label} className={item.danger ? 'danger' : undefined} onClick={item.onSelect}>{item.label}</button>
-      ))}
-      <button className="quiet" onClick={onCancel}>Annuler</button>
+      <button onClick={onCancel}>Annuler</button>
     </div>
   );
 }

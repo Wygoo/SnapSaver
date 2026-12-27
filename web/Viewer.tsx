@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { fullDate, get, post, type PublicMemory } from './api.ts';
 import { Media } from './Media.tsx';
+import { Menu } from './Menu.tsx';
 import { useDeleteKey } from './useDeleteKey.ts';
 import { useModal } from './useModal.ts';
 
@@ -18,9 +19,10 @@ export function Viewer({ memories, index, covered, onMove, onDelete, onClose }: 
   const dialog = useModal();
   const [overlay, setOverlay] = useState(true);
   const [error, setError] = useState('');
+  const [saved, setSaved] = useState('');
   const memory = memories[index]!;
 
-  useEffect(() => setError(''), [memory.id]);
+  useEffect(() => { setError(''); setSaved(''); }, [memory.id]);
   useDeleteKey(!covered, () => onDelete(memory));
   useEffect(() => {
     if (covered) return;
@@ -36,7 +38,20 @@ export function Viewer({ memories, index, covered, onMove, onDelete, onClose }: 
 
   // A photo is saved as it is shown. Texts cannot be added to a video without encoding it again.
   const plainVideo = memory.type === 'video' && memory.hasOverlay;
-  const reveal = () => post(`/api/memories/${memory.id}/reveal`).then(() => setError(''), (e: Error) => setError(e.message));
+  async function act(action: () => Promise<void>) {
+    setError('');
+    setSaved('');
+    try {
+      await action();
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }
+  const reveal = () => act(async () => { await post(`/api/memories/${memory.id}/reveal`); });
+  const save = () => act(async () => {
+    const { folder } = await post<{ folder: string | null }>(`/api/memories/${memory.id}/save`, { texts: overlay });
+    if (folder) setSaved(folder);
+  });
 
   return (
     <dialog ref={dialog} className="viewer" aria-label="Média en plein écran" onCancel={(e) => { e.preventDefault(); onClose(); }}>
@@ -48,18 +63,20 @@ export function Viewer({ memories, index, covered, onMove, onDelete, onClose }: 
         </div>
         <div className="row">
           {memory.hasOverlay && <button onClick={() => setOverlay(!overlay)}>{overlay ? 'Masquer textes et dessins' : 'Afficher textes et dessins'}</button>}
-          <a className="button" download href={`/files/copy/${memory.id}?texts=${overlay ? 1 : 0}`}>
-            {plainVideo ? 'Enregistrer sans les textes' : 'Enregistrer'}
-          </a>
-          <button onClick={reveal}>Ouvrir le dossier</button>
-          <button className="danger" onClick={() => onDelete(memory)}>Supprimer</button>
           <button onClick={onClose}>Fermer</button>
         </div>
       </div>
       {error && <p className="alert" role="alert">{error}</p>}
+      {saved && <p className="saved" role="status">Copie enregistrée dans <code>{saved}</code></p>}
       <div className="stage">
         <button className="arrow" disabled={index === 0} onClick={() => onMove(index - 1)} aria-label="Média précédent">‹</button>
-        <Media key={memory.id} memory={memory} overlay={overlay} autoPlay />
+        <Media key={memory.id} memory={memory} overlay={overlay} autoPlay>
+          <Menu className="on-media" label="Options du média" items={[
+            { label: 'Supprimer', danger: true, onSelect: () => onDelete(memory) },
+            { label: 'Ouvrir le dossier', onSelect: () => void reveal() },
+            { label: plainVideo ? 'Enregistrer sans les textes' : 'Enregistrer', onSelect: () => void save() },
+          ]} />
+        </Media>
         <button className="arrow" disabled={index === memories.length - 1} onClick={() => onMove(index + 1)} aria-label="Média suivant">›</button>
       </div>
     </dialog>
