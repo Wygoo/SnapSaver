@@ -1,0 +1,231 @@
+# Architecture and roadmap
+
+Written for a Claude session (or a developer) that opens this project for the first time. `README.md` says how to run the app, `CLAUDE.md` holds the rules to follow. This file explains how the app works, why, and what may come next. Update it when a change makes it wrong.
+
+## 1. What the app is
+
+Snapchat limits free storage, so people export their "memories". The export is a set of zips where each photo or video is separate from its texts and drawings, with approximate dates. The app reads those zips, puts every memory back together and shows them in a gallery.
+
+- **Local only.** A small web server on `127.0.0.1`, opened in a browser. No account, no cloud, no network call.
+- **Today** it is started from a terminal. **Later** it should become a Windows `.exe` for friends who are not technical (section 8).
+- The person behind the project is not an expert: explain choices in plain French, and keep the interface simple.
+
+### Vocabulary
+
+| Word | Meaning |
+|---|---|
+| memory | one photo or video saved in Snapchat, with its overlay if any |
+| overlay | transparent image with the texts, drawings and stickers, laid over the media. In the interface: "textes et dessins", never "calque" |
+| export | one request to Snapchat. It gives several zips: `mydata~123.zip`, `mydata~123-2.zip`… |
+| library | the folder where the app stores its own files (`../bibliotheque` by default) |
+| registry | the `sources` table: every file already seen in a zip |
+| review | a group of possible duplicates that the user has to settle |
+
+## 2. What it does
+
+| Screen | Features |
+|---|---|
+| **Galerie** | grid by month, jump to a year, full screen with arrow keys, show or hide texts and drawings, town/region/country of the memory, delete, multi-selection (click, Shift, mouse drag) |
+| **Importer** | illustrated help to get the zips from Snapchat, native folder picker, state of each zip (already imported or not), analysis before importing, choice for memories deleted earlier, report, dates of missing memories |
+| **Doublons** | shown only when something needs an answer (also reachable from the settings): compare versions, keep one or all of them, manage discarded versions (restore, compare, delete) |
+| **Paramètres** (gear) | three preferences, saved on click: with/without texts, different texts, deleted memories |
+| **Header** | progress of the video conversion, which runs in the background |
+
+## 3. Technologies
+
+| Part | Choice | Why |
+|---|---|---|
+| Language | TypeScript, run directly by Node 24 | no build step for the server |
+| Server | Fastify 5 | small and well known |
+| Database | SQLite through `node:sqlite` | one file, nothing to install. PostgreSQL was ruled out: every user would need a server |
+| Zips | `yauzl` | reads the directory of a multi-gigabyte zip without extracting it |
+| Images | `sharp` | thumbnails, real format of overlays |
+| Videos | FFmpeg, external program | probe, first frame, H.264 conversion |
+| Interface | React 19, Vite 8, `@tanstack/react-virtual` | only the visible rows of thousands of memories are drawn |
+| Places | `cities.json` (GeoNames, CC BY 4.0) | offline: positions never leave the PC |
+| Tests | Vitest, `yazl` to make fake zips | |
+
+Node removes the types but does not transform the code: imports end in `.ts`, and `enum`, `namespace` and constructor parameter properties are not allowed.
+
+## 4. Organisation
+
+```
+app/
+  server/
+    index.ts        entry point: reads the environment, starts, stops cleanly
+    app.ts          createApp(options): every route, security, import state
+    db.ts           the schema and ALL the SQL of the project
+    library.ts      library folders, file removal
+    preferences.ts  the preferences, and the duplicates they settle alone
+    places.ts       nearest town (regionNames.ts: French names of French regions)
+    pickFolder.ts   Windows folder dialog, through pickFolder.ps1
+    import/  scan.ts  match.ts  dedupe.ts  extract.ts  preview.ts
+    media/   ffmpeg.ts  thumbs.ts  convert.ts
+  web/
+    main.tsx        header, navigation between pages, polling of /api/state
+    Gallery / Import / Duplicates / Settings .tsx      the pages
+    Viewer / CompareDialog / DeleteDialog / DeletedDialog .tsx   windows (native <dialog>)
+    Thumb / Media / Menu / Hint / SelectionBar / ZipPicker / ExportHelp .tsx   components
+    useSelection.ts, useModal.ts    shared behaviour
+    api.ts          fetch helpers, formats, plural()
+    style.css       all the styles
+    help/           anonymised screenshots of the Snapchat website
+  tests/            harness.ts starts the app on a temporary library, fixtures.ts makes the zips
+  dist/             built interface, not in git
+
+bibliotheque/       the library, next to app/ and outside git
+  memories.db  media/  overlays/  thumbs/  temp/
+```
+
+The interface imports only **types** from the server, never code. There is no router and no state library: `main.tsx` asks for `/api/state` every 4 s (0.7 s during an import) and passes it down.
+
+### Routes
+
+| Route | Role |
+|---|---|
+| `GET /api/state` | counts, import progress, preferences, folders |
+| `POST /api/import-folder` | opens the folder dialog and remembers the choice |
+| `GET /api/zips` | zips of the folder, with their state |
+| `POST /api/analyze` `{zips}` | what an import would do, without writing any memory |
+| `POST /api/import` `{zips, restore}` | starts the import and answers at once (202). `restore`: deleted memories to bring back |
+| `GET /api/missing` | what Snapchat lists but no zip contained, per day |
+| `GET /api/memories`, `/api/memories/:id` | active memories |
+| `GET /api/memories/:id/place`, `/duplicates` | place name; versions kept in its place |
+| `POST /api/memories/:id/prioritize` | converts this video first |
+| `POST /api/memories/delete` `{ids}` | permanent deletion from the library |
+| `GET /api/duplicates`, `POST /api/duplicates/:id` `{keep}` | open reviews; answer |
+| `GET /api/discarded`, `POST /api/discarded/restore` `{ids}` | discarded versions |
+| `POST /api/preferences` `{name, value}` | saves, and settles the duplicates concerned |
+| `POST /api/conversion/retry` | retries failed videos |
+| `GET /files/{media,overlay,thumb,deleted}/:id` | the files |
+
+**Security.** The server listens on `127.0.0.1` only, and refuses requests whose `Host`, `Origin` or `Sec-Fetch-Site` is not the app: a website open in another tab must not be able to read the photos. Keep this check for every new route.
+
+## 5. The Snapchat export
+
+Facts learned from real exports. They explain most of the import code.
+
+- Media are named `memories/<date>_<uuid>-main.jpg|mp4` and overlays `…-overlay.png`. **A media and its overlay may be in two different zips** of the same export, so zips are read together.
+- Overlays named `.png` are often WebP: the real format is detected.
+- File names only hold the day. The time comes from the zip entry, in UTC and **rounded to 2 seconds**.
+- `json/memories_history.json` lists the exact second, type and position of each memory, but **not its file**. It is present only if "Exporter des fichiers JSON" was enabled. Matching uses the rounded time and the type; when several rows with different positions fit, the place is marked uncertain.
+- The same uuid can come back on another date: a memory is identified by date **and** uuid.
+- The music added to a photo is not in the export. It cannot be recovered.
+- It is not proven that uuids stay the same from one export to the next, hence the other checks below.
+
+## 6. How it works
+
+### Import
+
+1. **`scan.ts`** reads the zip directories: name, time, size and CRC, without extracting.
+2. **`dedupe.ts`** gives each file a verdict, from the directories alone:
+
+   | Verdict | When | Effect |
+   |---|---|---|
+   | `known` | same date, uuid, size and CRC, overlay included | skipped |
+   | `identical` | same content (size and CRC) under another name | merged, the oldest date wins. SHA-256 is checked first if nothing else confirms it |
+   | `doubtful` | `same_image` (same photo, other texts), `same_id` (same uuid, other content) or `same_time` (same moment as a memory absent from this export, maybe recompressed) | imported, then a review is opened |
+   | `new` | the rest | imported |
+
+3. **`match.ts`** finds the exact date and place, and counts what is missing.
+4. **`extract.ts`** checks the free disk space, writes to `temp/`, makes the thumbnail, moves the files into the library, then records everything in one transaction.
+5. **`preferences.ts`** settles the duplicates the user already answered for.
+
+An interrupted import needs no repair: running it again finds the finished part as `known`. A memory absent from a new export is **never** removed.
+
+### Conversion
+
+HEVC videos do not play everywhere, so `convert.ts` turns them into H.264 `.mp4`, one at a time and at low priority. The video the user opens goes first. The result is checked (codec, duration, sound, dimensions) and flushed to disk before the original leaves the library. It survives closing, crashes and sleep: three attempts, and FFmpeg is stopped when it makes no progress for 3 minutes. Photos are copied as they are.
+
+### Data
+
+| Table | Content |
+|---|---|
+| `memories` | one row per memory. `status`: `active`, `discarded` (duplicate set aside, files kept), `deleted` (files removed, row kept). `convertState`: `not_needed`, `pending`, `done`, `failed` |
+| `sources` | the registry. `decision`: `imported` or `merged` |
+| `reviews`, `reviewItems` | groups of doubtful duplicates |
+| `history` | Snapchat's official list |
+| `settings` | the preferences and `importFolder` |
+| `cleanup` | files to remove, written down before acting so that a crash loses nothing |
+
+Things to know before touching them:
+
+- A deleted memory **keeps its row**, so that the next import recognises it and asks instead of silently bringing it back.
+- Dates are ISO strings in UTC, shown in the time zone of the PC.
+- Files have random names; only the database links them to a memory. File paths in the database are relative to the library, which can therefore be moved.
+- **There is no migration system**: the schema is only `CREATE TABLE IF NOT EXISTS`. Changing a column requires writing a migration, with a backup of `memories.db`.
+
+### Interface habits
+
+- Always use `plural()` for a number followed by a noun: the agreement must follow the number.
+- Technical words are avoided. A circled "?" (`Hint`) carries the explanations.
+- Deleting is always confirmed. Preferences are saved on click, without a button.
+
+## 7. Working on the project
+
+- **Real data.** `../bibliotheque` and the zips are someone's real memories. Never test on them. Start a second server on a temporary library:
+
+  ```powershell
+  $env:PORT = '4399'; $env:LIBRARY = 'C:/some/temp/folder'; $env:CONVERT = 'no'; npm start
+  ```
+
+  In the Claude desktop app, `../.claude/launch.json` declares both servers: `galerie` (4321, the real library) and `essai` (4399, a sample whose path is in a temporary folder and may be gone).
+
+  Before clicking or running a script in a browser, check that the port is 4399 and not 4321.
+- `npm start` builds the interface, then serves it. Rebuilding `dist/` while an older server runs can break its open page: restart it afterwards.
+- `photos aide/` holds the raw screenshots of the help. They show a real account and are ignored by git. Only the edited copies in `web/help` may be published.
+- On Windows a file stays locked while something reads it. That is why `sharp.cache(false)` is set, zips are reopened for each read, and removals are retried.
+- Tests replace the folder dialog through `createApp({ pickFolder })`.
+
+### Decided, do not reopen without a reason
+
+- H.264 `.mp4` is the only video format. Only the converted version is kept, as the zips remain the originals.
+- Identical duplicates are merged without asking; doubtful ones are asked or follow a preference.
+- No filters in the gallery (the user does not want them).
+- Overlays stay separate files, so that they can be hidden.
+
+### Known limits
+
+- Real sleep and wake-up of the PC has not been tested, only simulated failures.
+- The folder dialog exists only on Windows.
+- An import cannot be cancelled from the interface.
+- The library folder can only be changed with the `LIBRARY` variable.
+
+## 8. What may come next
+
+**Nothing here is started or promised.** These are ideas discussed with the user: ask before beginning one, and agree on the details.
+
+### New features
+
+| Idea | Notes |
+|---|---|
+| Export photos and videos with their texts | the most useful one: files usable outside the app. `sharp` can lay the overlay on photos, FFmpeg on videos (they must be encoded again). Write the date and position in the metadata. Offer "with" and "without" texts |
+| Favourites | a column on `memories`, a button in the viewer, a way to see only them |
+| "Ce jour-là" | memories of the same day in previous years. Everything needed is already in the database |
+| Map | positions are known, but online map tiles would reveal them to a third party. Find an offline map, or ask for consent |
+| Search in the texts | the overlays are images: needs local text recognition (OCR), uncertain on handwriting and stickers |
+
+### Windows application (`.exe`)
+
+Goal: a friend downloads a file, installs it and never sees a terminal. **Electron** is the planned choice, because it runs Node and shows the web interface: most of the code stays as it is. The server was written for this: `createApp(options)` receives its folders, port and folder dialog from outside.
+
+Suggested order:
+
+1. **Migrations first.** Friends will keep their library between versions: add a schema version (`PRAGMA user_version`) and migrations before the first release.
+2. **Electron entry point**, as a new file next to `server/index.ts`. It chooses a free port **before** calling `createApp` (the port is part of the security check), starts the server, then opens a window on `http://127.0.0.1:<port>`. Allow a single instance, since two servers must not share a library. On quit, wait for `app.close()`.
+3. **Folder dialog.** Pass a `pickFolder` based on Electron's `dialog.showOpenDialog`. `pickFolder.ps1` is then only used by the terminal version.
+4. **Texts that mention the terminal**, such as "Relance-la depuis le terminal" in `web/api.ts` and the FFmpeg message in `media/ffmpeg.ts`, must be adapted.
+5. **Library location.** The default next to the program does not suit an installed app: it would be read-only, or lost on uninstall. Let the user choose a folder on first launch, with free space shown (an export can exceed 15 GB), and remember it outside the library.
+6. **FFmpeg.** Ship `ffmpeg.exe` and `ffprobe.exe`, with `FFMPEG_PATH` and `FFPROBE_PATH` set **before** `media/ffmpeg.ts` is imported, as it reads them at load time. `libx264` makes the FFmpeg build GPL: read the licence obligations before distributing.
+7. **Packaging**, for example with `electron-builder`. Check these points early with a tiny prototype:
+   - the Node version inside Electron supports `node:sqlite`, and running `.ts` files; otherwise compile the server to JavaScript;
+   - `sharp` is a native module, and programs cannot be run from inside the `asar` archive: leave `sharp` and FFmpeg unpacked;
+   - `dist/`, `cities.json` and the GeoNames credit are included.
+8. **Test on another PC** without Node or FFmpeg, with an account name containing spaces and accents, through a full import, a restart, a sleep and an uninstall. The library must survive the uninstall.
+
+Distribution, as understood when this was written (check again at that time):
+
+- No authorisation is needed to share an `.exe`, but an unsigned one triggers the Windows SmartScreen warning ("Informations complémentaires", then "Exécuter quand même"), and Smart App Control may block it completely.
+- The Microsoft Store avoids the warning and seems the best way for a wider audience. A signing certificate is paid and does not remove the warning at once.
+- Automatic updates would need a place to host the versions, and would add the first network call of the app: ask the user.
+- Each friend needs their own Snapchat export. The app must never contain anyone's data.

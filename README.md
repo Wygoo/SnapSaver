@@ -42,6 +42,8 @@ Video conversion resumes by itself when the app reopens or the PC wakes up. The 
 
 Town names come from [GeoNames](https://www.geonames.org) (CC BY 4.0), through the `cities.json` package.
 
+`ARCHITECTURE.md` goes further: the import rules, the database, the decisions and the roadmap.
+
 ## Develop
 
 `npm test` runs the tests, `npm run types` checks the types. To edit the interface live: `npm run server` and `npm run dev` in two terminals.

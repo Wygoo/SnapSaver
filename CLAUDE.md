@@ -1,6 +1,6 @@
 # Memories gallery
 
-Local app that reassembles a Snapchat memories export and shows it in a gallery. See `README.md` for the overview.
+Local app that reassembles a Snapchat memories export and shows it in a gallery. Read `ARCHITECTURE.md` first: how the app is organised, how it works and what is planned. `README.md` says how to run it.
 
 ## Rules
 
@@ -9,3 +9,4 @@ Local app that reassembles a Snapchat memories export and shows it in a gallery.
 - Never modify or delete the Snapchat zips. The library (`../bibliotheque`) holds real personal data: test on a temporary library, never on it.
 - A file still used by a memory must never be removed. Record files in the `cleanup` table before removing them.
 - Run `npm run types` and `npm test` before committing.
+- Update `ARCHITECTURE.md` when a change makes it wrong: features, routes, tables, decisions, roadmap.
