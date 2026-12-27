@@ -2,10 +2,10 @@ import myData from './help/my-data.png';
 import period from './help/period.png';
 import whatToInclude from './help/what-to-include.png';
 
-/** How to get the zips from Snapchat. The screenshots show no real account. */
-export function ExportHelp() {
+/** How to get the zips from Snapchat. The screenshots show no real account. Already open for someone who has nothing to import yet. */
+export function ExportHelp({ open }: { open: boolean }) {
   return (
-    <details className="export-help">
+    <details className="export-help" open={open}>
       <summary>Comment récupérer mes médias Snapchat ?</summary>
       <ol>
         <li>

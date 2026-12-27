@@ -110,7 +110,7 @@ export function Import({ state, onChange, onReview }: Props) {
     <main className="page">
       <h1>Importer des médias</h1>
       <p>Choisis le dossier où se trouvent les zips envoyés par Snapchat. Ils ne seront ni modifiés ni supprimés.</p>
-      <ExportHelp />
+      <ExportHelp open={state.sources === 0 && zips?.length === 0} />
       <div className="folder">
         <div className="grow">
           <strong>Dossier des zips</strong>
@@ -121,7 +121,7 @@ export function Import({ state, onChange, onReview }: Props) {
 
       {listError ? <p className="alert" role="alert">{listError}</p>
         : !zips ? <p className="muted">Lecture du dossier…</p>
-          : !zips.length ? <p>Il n’y a aucun zip dans ce dossier.</p>
+          : !zips.length ? <p>Il n’y a aucun zip dans ce dossier. Si tu as déjà téléchargé les tiens, clique sur « Choisir le dossier ».</p>
             : (
               <>
                 <ZipPicker zips={zips} chosen={chosen} onChoose={choose} />
