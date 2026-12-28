@@ -54,11 +54,18 @@ it('accepts the extracted folder itself, and its memories folder', async () => {
 it('recognises what was imported from the zip, and the other way round', async () => {
   await zip('mydata~1.zip', [main(1, red), over(1, white)]);
   await importAll();
-  extract('mydata~1', [main(1, red), over(1, white), main(2, blue)], false);
-  expect(await found()).toEqual([['mydata~1.zip', false, 'readable', 0], ['mydata~1', true, 'readable', 1]]);
-  expect(await importAll()).toMatchObject({ stored: 1, known: 1, identical: 0, toReview: 0 });
+  extract('copy', [main(1, red), over(1, white), main(2, blue)], false);
+  expect(await found()).toEqual([['mydata~1.zip', false, 'readable', 0], ['copy', true, 'readable', 1]]);
+  expect(await importAll()).toMatchObject({ stored: 1, known: 2, identical: 0, toReview: 0 });
   await zip('again.zip', [main(2, blue)]);
   expect(await importAll(['again.zip'])).toMatchObject({ stored: 0, known: 1 });
+});
+
+it('does not list a folder whose zip is there', async () => {
+  await zip('mydata~1.zip', [main(1, red)]);
+  extract('mydata~1', [main(1, red)]);
+  extract('mydata~1-2', [main(2, blue)]);
+  expect((await found()).map((z) => z[0])).toEqual(['mydata~1.zip', 'mydata~1-2']);
 });
 
 it('keeps the day when the times were lost by extracting', async () => {

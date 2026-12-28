@@ -35,7 +35,10 @@ const HISTORY = /^json\/memories_history\.json$/;
 export async function listZips(folder: string): Promise<Origin[]> {
   const names = await readdir(folder);
   const zips = names.filter((n) => n.toLowerCase().endsWith('.zip')).sort().map((name) => ({ path: join(folder, name), name, folder: false }));
-  return [...zips, ...await listFolders(folder)];
+  // An extracted folder next to its own zip would only show the same media twice.
+  const zipped = new Set(zips.map((zip) => zip.name.slice(0, -4).toLowerCase()));
+  const folders = await listFolders(folder);
+  return [...zips, ...folders.filter(({ name }) => !name.split('/').some((part) => zipped.has(part.toLowerCase())))];
 }
 
 /** "mydata~123-4.zip" and "mydata~123.zip" come from the same export, and so do the folders extracted from them. */
@@ -244,7 +247,8 @@ export async function scanZips(zips: Origin[], known: HistoryRow[] = []): Promis
     for (const { date, uuid, role, part } of directory.media) {
       const key = `${exportName(origin.path)}/${date}_${uuid}`;
       const group = groups.get(key) ?? { date, uuid };
-      group[role] ??= part; // a zip comes before its extracted folder: it knows the exact time
+      // Zips are read first, and know the exact time: an extracted copy never replaces them.
+      if (!origin.folder || !group[role]) group[role] = part;
       groups.set(key, group);
     }
     if (directory.history) histories.push(parseHistory(await readAll(await open(directory.history))));

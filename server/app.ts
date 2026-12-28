@@ -90,7 +90,7 @@ export async function createApp(options: Options) {
     });
     const wanted = Array.isArray(body.zips) ? new Set(body.zips) : null;
     const zips = wanted ? available.filter((zip) => wanted.has(zip.name)) : available;
-    if (!zips.length) throw new UserError('Aucun zip ni dossier dézippé à lire ici.');
+    if (!zips.length) throw new UserError('Aucun zip à lire dans ce dossier.');
     return zips;
   }
   const readIds = (value: unknown) => (Array.isArray(value) ? value.filter((id): id is number => Number.isSafeInteger(id)) : []);

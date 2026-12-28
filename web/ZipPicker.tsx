@@ -43,7 +43,7 @@ export function ZipPicker({ zips, chosen, onChoose }: Props) {
           </label>
         );
       })}
-      {fresh.length > 1 && <p className="muted">Coche tout ce qui vient d’un même envoi : une photo et son texte sont parfois dans deux {folders ? (files ? 'éléments' : 'dossiers') : 'zips'} différents.</p>}
+      {fresh.length > 1 && <p className="muted">Coche tous les {folders ? (files ? 'éléments' : 'dossiers') : 'zips'} d’un même envoi : une photo et son texte sont parfois dans deux {folders ? (files ? 'éléments' : 'dossiers') : 'zips'} différents.</p>}
     </details>
   );
 }
