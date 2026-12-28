@@ -20,7 +20,7 @@ import { placeName } from './places.ts';
 import { reveal, type Reveal } from './reveal.ts';
 import type { Updater } from './updates.ts';
 
-export interface Options { library: string; web?: string; defaultFolder: string; port: number; convert?: boolean; retryDelay?: number; pickFolder?: PickFolder; reveal?: Reveal; updater?: Updater }
+export interface Options { library: string; web?: string; defaultFolder: string; port: number; convert?: boolean; retryDelay?: number; pickFolder?: PickFolder; reveal?: Reveal; updater?: Updater; changeLibrary?: () => Promise<boolean> }
 
 interface ImportState { running: boolean; progress: Progress | null; report: ImportReport | null; error: string | null }
 
@@ -110,6 +110,18 @@ export async function createApp(options: Options) {
     options.updater.install();
     return { ok: true };
   });
+  let changing = false;
+  app.post('/api/library-folder', async () => {
+    if (!options.changeLibrary) throw new UserError('Le dossier ne se change que dans l’application installée.');
+    if (state.running) throw new UserError('Un import est en cours. Attends qu’il soit terminé.');
+    if (changing) throw new UserError('La fenêtre est déjà ouverte : regarde derrière les autres fenêtres.');
+    changing = true;
+    try {
+      return { changed: await options.changeLibrary() };
+    } finally {
+      changing = false;
+    }
+  });
   /** Opens the folder dialog on this PC. Answers once the user has chosen or cancelled. */
   async function askFolder(request: PickRequest) {
     if (picking) throw new UserError('La fenêtre est déjà ouverte : regarde derrière les autres fenêtres.');
@@ -145,6 +157,7 @@ export async function createApp(options: Options) {
 
   app.post<{ Body: { zips?: unknown; restore?: unknown } }>('/api/import', async (request, reply) => {
     if (state.running) throw new UserError('Un import est déjà en cours.');
+    if (changing) throw new UserError('Termine d’abord le changement de dossier.');
     Object.assign(state, { running: true, progress: null, report: null, error: null } satisfies ImportState);
     lastAnswer = null;
     let zips: string[];

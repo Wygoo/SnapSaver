@@ -70,6 +70,7 @@ app/
   desktop/
     main.ts           entry point of the installed app: window, dialogs, clean exit
     libraryFolder.ts  where the library is, asked on first launch
+    moveLibrary.ts    moves the library to another folder
     updater.ts        looks for new versions on GitHub, installs them on Windows
     icon.png          made from web/icon.svg
   scripts/fetch-ffmpeg.ts   FFmpeg for the installers, with fixed checksums
@@ -113,6 +114,7 @@ The interface imports only **types** from the server, never code. There is no ro
 | `POST /api/duplicates/undo` | reopens the last answered review. Kept in memory only, and refused after an import, a deletion or a restoration |
 | `GET /api/discarded`, `POST /api/discarded/restore` `{ids}` | discarded versions |
 | `POST /api/preferences` `{name, value}` | saves, and settles the duplicates concerned |
+| `POST /api/library-folder` | asks for another library folder, then starts the app again (installed app only) |
 | `POST /api/update` | installs the new version (installed app only) |
 | `POST /api/conversion/retry` | retries failed videos |
 | `GET /files/{media,overlay,thumb,deleted}/:id` | the files. `deleted`: thumbnails from the last analysis, kept in memory and never written to the library |
@@ -211,7 +213,7 @@ Things to know before touching them:
 - From a terminal, the folder dialog exists only on Windows. The installed app has one on both systems.
 - The Mac app has never been opened on a real Mac.
 - An import cannot be cancelled from the interface.
-- The library folder cannot be changed from the interface: use the `LIBRARY` variable, or `config.json` in the profile folder of the installed app.
+- From a terminal, the library folder can only be changed with the `LIBRARY` variable.
 
 ## 8. What may come next
 
@@ -234,6 +236,7 @@ Things to know before touching them:
 | Subject | How it works |
 |---|---|
 | Library | asked on first launch (`~/SnapSaver` suggested), remembered in `config.json` in the profile folder. It survives an uninstall. If it vanishes (unplugged drive), the app asks instead of making an empty one |
+| Changing the folder | from the settings: open another library, start an empty one, or move this one. A move is written in `config.json` (`moveTo`) and done at the next start, before anything is open, so an interrupted one continues. Same drive: files are renamed. Another drive: they are copied, and the old folder is **never** deleted by the app |
 | FFmpeg | shipped in `resources/ffmpeg`, a GPL build whose licence and sources are given in the files next to it |
 | Windows | one-click installer, for the current user only, without administrator rights |
 | Mac | one `.dmg` per processor (Apple, Intel), with a local signature only |

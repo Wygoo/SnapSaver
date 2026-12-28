@@ -80,6 +80,35 @@ function PreferenceForm({ name, state, onChange }: Props & { name: PreferenceNam
   );
 }
 
+/** Only in the installed app, which then starts again on the new folder. */
+function LibraryFolder({ state }: { state: State }) {
+  const [step, setStep] = useState<'idle' | 'asking' | 'restarting'>('idle');
+  const [error, setError] = useState('');
+  const importing = state.import.running;
+  async function change() {
+    setStep('asking');
+    setError('');
+    try {
+      const { changed } = await post<{ changed: boolean }>('/api/library-folder');
+      setStep(changed ? 'restarting' : 'idle');
+    } catch (e) {
+      setError((e as Error).message);
+      setStep('idle');
+    }
+  }
+  return (
+    <section className="card">
+      <h2>Dossier de ta bibliothèque</h2>
+      <p>Tes photos et vidéos sont rangées ici :</p>
+      <p className="path"><code>{state.library}</code></p>
+      <button disabled={step !== 'idle' || importing} title={importing ? 'Attends la fin de l’import' : undefined} onClick={change}>
+        {step === 'idle' ? 'Changer de dossier' : step === 'asking' ? 'Choisis dans la fenêtre…' : 'L’application redémarre…'}
+      </button>
+      {error && <p className="alert" role="alert">{error}</p>}
+    </section>
+  );
+}
+
 export function Settings({ state, onChange, onOpen }: Props & { onOpen: () => void }) {
   return (
     <main className="page">
@@ -100,6 +129,7 @@ export function Settings({ state, onChange, onOpen }: Props & { onOpen: () => vo
         </p>
         <button onClick={onOpen}>Ouvrir les doublons</button>
       </section>
+      {state.desktop && <LibraryFolder state={state} />}
       {state.desktop && <p className="muted">SnapSaver, version {state.desktop.version}</p>}
     </main>
   );
