@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { FolderPath } from './FolderPath.tsx';
 import { fullDate, get, post, type PublicMemory } from './api.ts';
 import { Media } from './Media.tsx';
 import { Menu } from './Menu.tsx';
@@ -67,7 +68,7 @@ export function Viewer({ memories, index, covered, onMove, onDelete, onClose }: 
         </div>
       </div>
       {error && <p className="alert" role="alert">{error}</p>}
-      {saved && <p className="saved" role="status">Copie enregistrée dans <code>{saved}</code></p>}
+      {saved && <p className="saved" role="status">Copie enregistrée dans <FolderPath path={saved} /></p>}
       <div className="stage">
         <button className="arrow" disabled={index === 0} onClick={() => onMove(index - 1)} aria-label="Média précédent">‹</button>
         <Media key={memory.id} memory={memory} overlay={overlay} autoPlay>

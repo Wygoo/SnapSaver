@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { FolderPath } from './FolderPath.tsx';
 import { plural, post, type DuplicateKind, type PreferenceName, type State } from './api.ts';
 
 interface Props { state: State; onChange: () => Promise<void> }
@@ -100,7 +101,7 @@ function LibraryFolder({ state }: { state: State }) {
     <section className="card">
       <h2>Dossier de ta bibliothèque</h2>
       <p>Tes photos et vidéos sont rangées ici :</p>
-      <p className="path"><code>{state.library}</code></p>
+      <p className="path"><FolderPath path={state.library} /></p>
       <button disabled={step !== 'idle' || importing} title={importing ? 'Attends la fin de l’import' : undefined} onClick={change}>
         {step === 'idle' ? 'Changer de dossier' : step === 'asking' ? 'Choisis dans la fenêtre…' : 'L’application redémarre…'}
       </button>

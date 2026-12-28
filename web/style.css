@@ -3,13 +3,20 @@
   font: 15px/1.5 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif;
   color: var(--text); background: var(--bg); color-scheme: dark; accent-color: var(--accent);
 }
-* { box-sizing: border-box; scrollbar-width: thin; scrollbar-color: #565a61 transparent; }
+/* Scrollbars are invisible until scrollbars.ts says that one is used, then fade away. */
+@property --bar { syntax: '<color>'; inherits: false; initial-value: transparent; }
+* { box-sizing: border-box; scrollbar-width: thin; scrollbar-color: var(--bar) transparent; }
+[data-bar] { transition: --bar .5s linear; }
+[data-bar=on] { --bar: #6b7078; transition: none; }
 body { margin: 0; }
 #root { height: 100dvh; display: flex; flex-direction: column; }
 h1 { font-size: 1.6rem; line-height: 1.2; margin: 0 0 .75rem; }
 h2 { font-size: 1.1rem; margin: 0; }
 a { color: inherit; }
 code { overflow-wrap: anywhere; }
+.folder-path { display: inline-block; max-width: 100%; overflow-x: auto; overflow-y: hidden; white-space: nowrap; vertical-align: bottom; }
+.library { display: flex; gap: .35rem; white-space: nowrap; }
+.library .folder-path { min-width: 0; }
 button, input { font: inherit; color: inherit; }
 button { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: .45rem .9rem; cursor: pointer; }
 button:hover:not(:disabled) { border-color: var(--muted); }

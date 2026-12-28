@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { decideAll, DeletedDialog, type Decisions } from './DeletedDialog.tsx';
 import { ExportHelp } from './ExportHelp.tsx';
+import { FolderPath } from './FolderPath.tsx';
 import { Hint } from './Hint.tsx';
 import { PendingPreferences } from './Settings.tsx';
 import { ZipPicker } from './ZipPicker.tsx';
@@ -114,7 +115,7 @@ export function Import({ state, onChange, onReview }: Props) {
       <div className="folder">
         <div className="grow">
           <strong>Dossier des zips</strong>
-          <code>{state.importFolder}</code>
+          <FolderPath path={state.importFolder} />
         </div>
         <button disabled={busy} onClick={pickFolder}>{picking ? 'Choisis dans la fenêtre…' : 'Choisir le dossier'}</button>
       </div>
@@ -191,9 +192,9 @@ export function Import({ state, onChange, onReview }: Props) {
           <button onClick={() => attempt(async () => { await post('/api/conversion/retry'); await onChange(); })}>Réessayer</button>
         </p>
       )}
-      <p className="muted path">
+      <p className="muted path library">
         <Hint side="above" label="À quoi sert ce dossier ?" text="Les photos et les vidéos peuvent être retrouvées dans ce dossier." />
-        {' '}Ta bibliothèque : <code>{state.library}</code>
+        <span>Ta bibliothèque :</span> <FolderPath path={state.library} />
       </p>
     </main>
   );

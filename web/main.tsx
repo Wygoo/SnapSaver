@@ -5,6 +5,7 @@ import { Duplicates } from './Duplicates.tsx';
 import { Gallery } from './Gallery.tsx';
 import { Hint } from './Hint.tsx';
 import { Import } from './Import.tsx';
+import { hideIdleScrollbars } from './scrollbars.ts';
 import { Settings } from './Settings.tsx';
 import { Update } from './Update.tsx';
 import './style.css';
@@ -98,4 +99,5 @@ const Gear = () => (
   </svg>
 );
 
+hideIdleScrollbars();
 createRoot(document.getElementById('root')!).render(<StrictMode><App /></StrictMode>);

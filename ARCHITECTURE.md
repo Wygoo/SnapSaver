@@ -181,6 +181,7 @@ Things to know before touching them:
 - Always use `plural()` for a number followed by a noun: the agreement must follow the number.
 - Errors: throw a `UserError` for a message the user may read. Any other error is logged and replaced by a general sentence in French.
 - Running text is justified on wide windows only; titles, labels, paths and narrow columns are not.
+- Scrollbars only show while they are used, then fade (`scrollbars.ts`). The address of a folder stays on one line and scrolls sideways (`FolderPath`).
 - Technical words are avoided. A circled "?" (`Hint`) carries the explanations.
 - Deleting is always confirmed. Preferences are saved on click, without a button.
 
