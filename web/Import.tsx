@@ -80,7 +80,7 @@ export function Import({ state, onChange, onReview }: Props) {
       <main className="page">
         <h1>Import en cours</h1>
         <progress max={progress?.total || 1} value={progress?.done ?? 0} aria-label="Avancement de l’import" />
-        <p>{progress ? `${number(progress.done)} sur ${plural(progress.total, 'média')}` : 'Lecture des zips…'}</p>
+        <p>{progress ? `${number(progress.done)} sur ${plural(progress.total, 'média')}` : 'Lecture des fichiers…'}</p>
         <p className="muted">Si tu fermes l’application, relance simplement l’import : il reprendra où il en était.</p>
       </main>
     );
@@ -110,7 +110,7 @@ export function Import({ state, onChange, onReview }: Props) {
   return (
     <main className="page">
       <h1>Importer des médias</h1>
-      <p>Choisis le dossier où se trouvent les zips envoyés par Snapchat. Ils ne seront ni modifiés ni supprimés.</p>
+      <p>Choisis le dossier où se trouvent les zips envoyés par Snapchat, ou les dossiers obtenus en les dézippant. Ils ne seront ni modifiés ni supprimés.</p>
       <ExportHelp open={state.sources === 0 && zips?.length === 0} />
       <div className="folder">
         <div className="grow">
@@ -122,7 +122,7 @@ export function Import({ state, onChange, onReview }: Props) {
 
       {listError ? <p className="alert" role="alert">{listError}</p>
         : !zips ? <p className="muted">Lecture du dossier…</p>
-          : !zips.length ? <p>Il n’y a aucun zip dans ce dossier. Si tu as déjà téléchargé les tiens, clique sur « Choisir le dossier ».</p>
+          : !zips.length ? <p>Il n’y a ni zip ni dossier dézippé ici. Si tu as déjà téléchargé les tiens, clique sur « Choisir le dossier ».</p>
             : (
               <>
                 <ZipPicker zips={zips} chosen={chosen} onChoose={choose} />

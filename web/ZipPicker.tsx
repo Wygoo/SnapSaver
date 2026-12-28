@@ -3,8 +3,8 @@ import { plural, type ZipSummary } from './api.ts';
 const isNew = (zip: ZipSummary) => zip.state === 'readable' && zip.added > 0;
 
 /** What the user needs to know about a zip before ticking it. */
-function status({ state, media, added }: ZipSummary) {
-  if (state === 'damaged') return { label: 'Illisible, à télécharger de nouveau', tone: 'bad' };
+function status({ state, media, added, folder }: ZipSummary) {
+  if (state === 'damaged') return { label: folder ? 'Illisible' : 'Illisible, à télécharger de nouveau', tone: 'bad' };
   if (state === 'other') return { label: 'Aucun média Snapchat dedans', tone: '' };
   if (!media) return { label: 'Seulement la liste des dates et des lieux', tone: '' };
   if (!added) return { label: 'Déjà importé', tone: 'done' };
@@ -16,6 +16,9 @@ interface Props { zips: ZipSummary[]; chosen: ReadonlySet<string>; onChoose: (ch
 
 export function ZipPicker({ zips, chosen, onChoose }: Props) {
   const fresh = zips.filter(isNew);
+  const folders = zips.filter((zip) => zip.folder).length;
+  const files = zips.length - folders;
+  const found = [files && plural(files, 'zip'), folders && plural(folders, 'dossier dézippé', 'dossiers dézippés')].filter(Boolean).join(' et ');
   const toggle = (name: string) => {
     const next = new Set(chosen);
     if (!next.delete(name)) next.add(name);
@@ -23,11 +26,11 @@ export function ZipPicker({ zips, chosen, onChoose }: Props) {
   };
   return (
     <details className="zips">
-      <summary>{plural(zips.length, 'zip trouvé', 'zips trouvés')}</summary>
+      <summary>{found} {zips.length > 1 ? 'trouvés' : 'trouvé'}</summary>
       {fresh.length > 1 && (
         <button className="small" disabled={fresh.every((zip) => chosen.has(zip.name))}
           onClick={() => onChoose(new Set([...chosen, ...fresh.map((zip) => zip.name)]))}>
-          Sélectionner les {fresh.length} zips à importer
+          Sélectionner les {fresh.length} {folders ? (files ? 'éléments' : 'dossiers') : 'zips'} à importer
         </button>
       )}
       {zips.map((zip) => {
@@ -40,7 +43,7 @@ export function ZipPicker({ zips, chosen, onChoose }: Props) {
           </label>
         );
       })}
-      {fresh.length > 1 && <p className="muted">Coche tous les zips d’un même envoi : une photo et son texte sont parfois dans deux zips différents.</p>}
+      {fresh.length > 1 && <p className="muted">Coche tout ce qui vient d’un même envoi : une photo et son texte sont parfois dans deux {folders ? (files ? 'éléments' : 'dossiers') : 'zips'} différents.</p>}
     </details>
   );
 }

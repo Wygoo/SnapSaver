@@ -100,7 +100,7 @@ The interface imports only **types** from the server, never code. There is no ro
 |---|---|
 | `GET /api/state` | counts, import progress, preferences, folders |
 | `POST /api/import-folder` | opens the folder dialog and remembers the choice |
-| `GET /api/zips` | zips of the folder, with their state |
+| `GET /api/zips` | zips of the folder and folders extracted from zips, with their state |
 | `POST /api/analyze` `{zips}` | what an import would do, without writing any memory |
 | `POST /api/import` `{zips, restore}` | starts the import and answers at once (202). `restore`: deleted memories to bring back |
 | `GET /api/missing` | what Snapchat lists but no zip contained, per day |
@@ -137,7 +137,7 @@ Facts learned from real exports. They explain most of the import code.
 
 ### Import
 
-1. **`scan.ts`** reads the zip directories: name, time, size and CRC, without extracting.
+1. **`scan.ts`** reads the zip directories: name, time, size and CRC, without extracting. **`folders.ts`** does the same for zips the user already extracted, one folder per zip, looked for in the chosen folder and two levels below. All of them are read together, as if they were one. Two things are lost by extracting: the CRC, computed by reading the files during the analysis, and the UTC time, since each tool shifts it in its own way. The right shift is the one confirmed by Snapchat's list, then by the day in the file names; without the list, the hour may be wrong.
 2. **`dedupe.ts`** gives each file a verdict, from the directories alone:
 
    | Verdict | When | Effect |

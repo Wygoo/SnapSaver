@@ -1,7 +1,7 @@
 // The local API used by the interface.
 import { existsSync } from 'node:fs';
 import { constants, copyFile, writeFile } from 'node:fs/promises';
-import { basename, extname, join } from 'node:path';
+import { extname, join } from 'node:path';
 import fastifyStatic from '@fastify/static';
 import Fastify, { type FastifyReply } from 'fastify';
 import { openDb, type Db, type Memory } from './db.ts';
@@ -11,6 +11,7 @@ import { classify } from './import/dedupe.ts';
 import { describeDeleted, findDeleted, importScan, summarize, type ImportReport, type Progress } from './import/extract.ts';
 import { missingByDay } from './import/match.ts';
 import { Previews } from './import/preview.ts';
+import type { Origin } from './import/folders.ts';
 import { knownParts, listZips, scanZips, summarizeZip } from './import/scan.ts';
 import { clearTemp, lockLibrary, openLibrary, removeFiles } from './library.ts';
 import { Converter } from './media/convert.ts';
@@ -88,8 +89,8 @@ export async function createApp(options: Options) {
       throw new UserError('Ce dossier est introuvable.');
     });
     const wanted = Array.isArray(body.zips) ? new Set(body.zips) : null;
-    const zips = wanted ? available.filter((zip) => wanted.has(basename(zip))) : available;
-    if (!zips.length) throw new UserError('Aucun zip à lire dans ce dossier.');
+    const zips = wanted ? available.filter((zip) => wanted.has(zip.name)) : available;
+    if (!zips.length) throw new UserError('Aucun zip ni dossier dézippé à lire ici.');
     return zips;
   }
   const readIds = (value: unknown) => (Array.isArray(value) ? value.filter((id): id is number => Number.isSafeInteger(id)) : []);
@@ -144,7 +145,7 @@ export async function createApp(options: Options) {
   });
 
   app.post<{ Body: { zips?: unknown } }>('/api/analyze', async (request) => {
-    const scan = await scanZips(await selectedZips(request.body));
+    const scan = await scanZips(await selectedZips(request.body), db.history());
     try {
       const verdicts = classify(scan.memories, db.sources());
       const deleted = findDeleted(verdicts, db);
@@ -160,7 +161,7 @@ export async function createApp(options: Options) {
     if (changing) throw new UserError('Termine d’abord le changement de dossier.');
     Object.assign(state, { running: true, progress: null, report: null, error: null } satisfies ImportState);
     lastAnswer = null;
-    let zips: string[];
+    let zips: Origin[];
     try {
       zips = await selectedZips(request.body);
     } catch (error) {
@@ -170,7 +171,7 @@ export async function createApp(options: Options) {
     const restore = readIds(request.body.restore);
     importing = (async () => {
       try {
-        const scan = await scanZips(zips);
+        const scan = await scanZips(zips, db.history());
         try {
           state.report = await importScan(scan, db, library, restore, (progress) => { state.progress = progress; });
           applyPreferences(db);

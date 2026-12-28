@@ -110,7 +110,7 @@ export async function importScan(
         try {
           await action(item, detail);
         } catch (error) {
-          errors.push({ file: item.main.entry.fileName, message: userMessage(error, 'Ce fichier est illisible.') });
+          errors.push({ file: item.main.name, message: userMessage(error, 'Ce fichier est illisible.') });
         }
         onProgress({ done: ++done, total });
       }
@@ -195,7 +195,7 @@ type StoredFiles = Omit<NewMemory, 'kind' | 'takenAt' | 'lat' | 'lon' | 'gpsUnce
 /** Puts the files in the library, then lets `save` record them. The files are removed if it fails. */
 async function store<T>(scan: Scan, item: ScannedMemory, library: Library, save: (files: StoredFiles) => T) {
   const name = randomUUID();
-  const extension = item.kind === 'video' ? 'mp4' : item.main.entry.fileName.split('.').pop()!.toLowerCase();
+  const extension = item.kind === 'video' ? 'mp4' : item.main.name.split('.').pop()!.toLowerCase();
   const mainFile = `${name}.${extension}`;
   const thumbFile = `${name}.webp`;
   const temp = { main: join(library.temp, `${name}-main`), overlay: join(library.temp, `${name}-overlay`), thumb: join(library.temp, `${name}-thumb`) };
