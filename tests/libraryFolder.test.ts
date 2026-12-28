@@ -1,7 +1,7 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, it } from 'vitest';
-import { findLibrary, libraryIn, type Ask } from '../desktop/libraryFolder.ts';
+import { findLibrary, type Ask } from '../desktop/libraryFolder.ts';
 import { tempDir } from './fixtures.ts';
 
 let temp: ReturnType<typeof tempDir>;
@@ -31,14 +31,20 @@ it('asks on first launch only', async () => {
   expect(await find(user([]).ask)).toBe(library);
 });
 
-it('makes its own folder inside one that already holds something, but opens an existing library', async () => {
+it('uses exactly the chosen folder, even when it holds other files', async () => {
   const other = join(temp.dir, 'other');
   mkdirSync(other);
-  expect(libraryIn(other)).toBe(other);
   writeFileSync(join(other, 'holidays.txt'), '');
-  expect(await find(user([1, 0], other).ask)).toBe(join(other, 'SnapSaver'));
-  makeLibrary(other);
-  expect(libraryIn(other)).toBe(other);
+  expect(await find(user([1, 0], other).ask)).toBe(other);
+});
+
+it('never takes over a folder of the user that has the name of its own', async () => {
+  const [other, elsewhere] = [join(temp.dir, 'other'), join(temp.dir, 'elsewhere')];
+  mkdirSync(join(other, 'temp'), { recursive: true });
+  const { ask, seen } = user([1, 0, 1, 0]);
+  ask.folder = ((folders) => async () => folders.shift()!)([other, elsewhere]);
+  expect(await find(ask)).toBe(elsewhere);
+  expect(seen[2]).toContain('« temp »');
 });
 
 it('remembers nothing when the user quits', async () => {

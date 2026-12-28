@@ -237,6 +237,7 @@ Things to know before touching them:
 | Subject | How it works |
 |---|---|
 | Library | asked on first launch (`~/SnapSaver` suggested), remembered in `config.json` in the profile folder. It survives an uninstall. If it vanishes (unplugged drive), the app asks instead of making an empty one |
+| Chosen folder | used exactly as it is, never with a folder added inside. It may hold other files, which the app never touches. A folder that already has a `media`, `overlays`, `thumbs` or `temp` of its own is refused, because the app empties `temp` |
 | Changing the folder | from the settings: open another library, start an empty one, or move this one. A move is written in `config.json` (`moveTo`) and done at the next start, before anything is open, so an interrupted one continues. Same drive: files are renamed. Another drive: they are copied, and the old folder is **never** deleted by the app |
 | FFmpeg | shipped in `resources/ffmpeg`, a GPL build whose licence and sources are given in the files next to it |
 | Windows | one-click installer, for the current user only, without administrator rights |

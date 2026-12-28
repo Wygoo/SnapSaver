@@ -1,5 +1,5 @@
 // Where the installed app keeps the library. The answer is remembered outside of it, in the user's profile.
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statfsSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, statfsSync, writeFileSync } from 'node:fs';
 import { dirname, isAbsolute, join, relative } from 'node:path';
 import { openDb } from '../server/db.ts';
 import { UserError } from '../server/errors.ts';
@@ -12,10 +12,14 @@ export interface Ask {
 
 export const isLibrary = (folder: string) => existsSync(join(folder, 'memories.db'));
 
-/** The folder itself when it is a library or is empty, otherwise a folder of our own inside it. */
-export function libraryIn(folder: string) {
-  if (isLibrary(folder) || !existsSync(folder) || readdirSync(folder).length === 0) return folder;
-  return join(folder, 'SnapSaver');
+/**
+ * The chosen folder is used as it is, even when it holds other files: the user decides. But the app writes in folders
+ * with these names, and empties `temp`: it must never take over those of someone else. Returns what to tell the user.
+ */
+export function conflict(folder: string): string | null {
+  if (isLibrary(folder)) return null;
+  const taken = ['media', 'overlays', 'thumbs', 'temp'].find((name) => existsSync(join(folder, name)));
+  return taken ? `Ce dossier contient déjà un dossier « ${taken} », que l’application risquerait de modifier. Choisis un autre dossier, ou crées-en un nouveau.` : null;
 }
 
 /** Free space in "Go", or null when the system does not tell. */
@@ -62,12 +66,13 @@ export function saveConfig(config: string, library: string, moveTo?: string) {
 
 /** Asks for another folder, from the settings. True when the app must start again to use it. */
 export async function changeLibrary(config: string, current: string, ask: Ask): Promise<boolean> {
-  const folder = await ask.folder();
-  if (!folder) return false;
-  const library = libraryIn(folder);
+  const library = await ask.folder();
+  if (!library) return false;
   const inside = relative(current, library);
   if (!inside) throw new UserError('Ta bibliothèque est déjà dans ce dossier.');
   if (!inside.startsWith('..') && !isAbsolute(inside)) throw new UserError('Ce dossier est à l’intérieur de ta bibliothèque actuelle. Choisis-en un autre.');
+  const problem = conflict(library);
+  if (problem) throw new UserError(problem);
 
   if (isLibrary(library)) {
     const answer = await ask.choose({
@@ -111,7 +116,7 @@ export async function findLibrary(config: string, suggested: string, ask: Ask): 
   }
   if (known && isLibrary(known)) return known;
 
-  let library = libraryIn(suggested);
+  let library = suggested;
   let problem = '';
   for (;;) {
     const free = freeSpace(library);
@@ -124,8 +129,10 @@ export async function findLibrary(config: string, suggested: string, ask: Ask): 
     if (answer === 2) return null;
     if (answer === 1) {
       const folder = await ask.folder();
-      if (folder) library = libraryIn(folder);
+      if (folder) library = folder;
       problem = '';
+    } else if (conflict(library)) {
+      problem = `${conflict(library)}\n\n`;
     } else if (canWrite(library)) {
       saveConfig(config, library);
       return library;

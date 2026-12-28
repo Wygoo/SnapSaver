@@ -7,8 +7,8 @@ import { UserError } from '../server/errors.ts';
 import { lockLibrary, openLibrary } from '../server/library.ts';
 
 const DATABASE = 'memories.db';
-/** Made again by the app when it needs them. */
-const SKIPPED = ['temp', 'lock.db', 'lock.db-journal', DATABASE, `${DATABASE}-wal`, `${DATABASE}-shm`];
+/** What belongs to the library, besides the database. The folder may hold other files of the user: they stay where they are. */
+const isOurs = (name: string) => ['media', 'overlays', 'thumbs'].includes(name) || /^memories\.db\.v\d+\.bak$/.test(name);
 
 const sizeOf = (file: string) => stat(file).then((s) => s.size, () => -1);
 
@@ -19,7 +19,7 @@ export async function moveLibrary(from: string, to: string, onProgress: (percent
   try {
     openDb(join(from, DATABASE)).close(); // brings the last changes back into the main file
     await mkdir(to, { recursive: true });
-    const entries = (await readdir(from)).filter((name) => !SKIPPED.includes(name));
+    const entries = (await readdir(from)).filter((name) => isOurs(name));
     copied = alwaysCopy || (await stat(from)).dev !== (await stat(to)).dev;
     if (copied) await copyAll(entries, from, to, onProgress);
     else await renameAll([...entries, DATABASE], from, to);
@@ -29,7 +29,7 @@ export async function moveLibrary(from: string, to: string, onProgress: (percent
   if (!copied) {
     // Only what the app can make again is left. A folder that holds anything else stays.
     await rm(join(from, 'temp'), { recursive: true, force: true }).catch(() => {});
-    await rm(join(from, 'lock.db'), { force: true }).catch(() => {});
+    for (const name of ['lock.db', 'lock.db-journal']) await rm(join(from, name), { force: true }).catch(() => {});
     await rmdir(from).catch(() => {});
   }
   return { copied };

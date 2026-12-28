@@ -36,11 +36,27 @@ describe('moving the library', () => {
     expect(existsSync(from)).toBe(false);
   });
 
-  it('keeps a file that is not from the app', async () => {
-    mkdirSync(join(from, 'temp', 'x'));
-    writeFileSync(join(from, 'notes.txt'), 'mine');
-    await moveLibrary(from, to, () => {});
-    expect(readFileSync(join(to, 'notes.txt'), 'utf8')).toBe('mine');
+  it('leaves the other files of both folders alone', async () => {
+    mkdirSync(join(from, 'holidays'));
+    writeFileSync(join(from, 'holidays', 'notes.txt'), 'mine');
+    mkdirSync(to);
+    writeFileSync(join(to, 'other.txt'), 'also mine');
+    for (const copy of [true, false]) {
+      rmSync(join(to, 'memories.db'), { force: true });
+      for (const name of ['media', 'overlays', 'thumbs']) rmSync(join(to, name), { recursive: true, force: true });
+      await moveLibrary(from, to, () => {}, copy);
+      expectMoved();
+      expect(existsSync(join(to, 'holidays'))).toBe(false);
+    }
+    expect(readFileSync(join(from, 'holidays', 'notes.txt'), 'utf8')).toBe('mine');
+    expect(readdirSync(from)).toEqual(['holidays']);
+    expect(readFileSync(join(to, 'other.txt'), 'utf8')).toBe('also mine');
+  });
+
+  it('can move up into the folder that holds it', async () => {
+    await moveLibrary(from, temp.dir, () => {});
+    expect(existsSync(from)).toBe(false);
+    expect(readdirSync(join(temp.dir, 'media'))).toEqual(['a', 'b', 'c']);
   });
 
   it('copies to another drive, and never deletes the old folder', async () => {
@@ -98,6 +114,16 @@ describe('choosing another folder', () => {
   it('writes the move down, to be done at the next start', async () => {
     expect(await change(to, 0)).toBe(true);
     expect(readConfig(config())).toEqual({ library: from, moveTo: to });
+  });
+  it('uses exactly the chosen folder, even when it holds other files', async () => {
+    writeFileSync(join(to, 'holidays.txt'), '');
+    expect(await change(to, 0)).toBe(true);
+    expect(readConfig(config()).moveTo).toBe(to);
+  });
+  it('refuses a folder whose own files the app could touch', async () => {
+    mkdirSync(join(to, 'temp'));
+    await expect(change(to)).rejects.toThrow('« temp »');
+    expect(readConfig(config())).toEqual({ library: from, moveTo: null });
   });
   it('can start an empty library, which then opens without a question', async () => {
     expect(await change(to, 1)).toBe(true);
