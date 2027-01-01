@@ -27,7 +27,7 @@ In the interface, a memory is always called "média". "Souvenirs" only appears w
 
 | Screen | Features |
 |---|---|
-| **Galerie** | grid by month, jump to a year, full screen with arrow keys, show or hide texts and drawings, town/region/country of the memory, multi-selection (click, Shift, mouse drag), delete (button or Delete key). In full screen: save a copy (a photo with its texts if they are shown, a video always without), show the file in the Explorer, delete |
+| **Galerie** | flashbacks (memories of this day in earlier years, one card per year, shown above the grid when there are any), grid by month, jump to a year, full screen with arrow keys, show or hide texts and drawings, town/region/country of the memory, multi-selection (click, Shift, mouse drag), delete (button or Delete key). In full screen: save a copy (a photo with its texts if they are shown, a video always without), show the file in the Explorer, delete |
 | **Importer** | illustrated help to get the zips from Snapchat, native folder picker, state of each zip (already imported or not), analysis before importing, choice for memories deleted earlier, report (the page scrolls to it), dates of missing memories |
 | **Doublons** | shown only when something needs an answer (also reachable from the settings): compare versions, keep one or all of them, undo the last answer, manage discarded versions (restore, compare, delete) |
 | **Paramètres** (gear) | three preferences, saved on click: with/without texts, different texts, deleted memories |
@@ -81,6 +81,7 @@ app/
     Gallery / Import / Duplicates / Settings .tsx      the pages
     Viewer / CompareDialog / DeleteDialog / DeletedDialog .tsx   windows (native <dialog>)
     Thumb / Media / Menu / Hint / SelectionBar / ZipPicker / ExportHelp .tsx   components
+    Flashbacks.tsx, flashbacks.ts    the cards, and which memories they hold
     useSelection.ts, useDeleteKey.ts, useModal.ts    shared behaviour
     api.ts          fetch helpers, formats, plural()
     style.css       all the styles
@@ -206,6 +207,7 @@ Things to know before touching them:
 - H.264 `.mp4` is the only video format. Only the converted version is kept, as the zips remain the originals.
 - Identical duplicates are merged without asking; doubtful ones are asked or follow a preference.
 - No filters in the gallery (the user does not want them).
+- Flashbacks are strictly day for day, in the time zone of the PC: a 29 February only comes back on a 29 February. They are computed in the interface, without a route.
 - Overlays stay separate files, so that they can be hidden.
 
 ### Known limits
@@ -226,7 +228,6 @@ Things to know before touching them:
 |---|---|
 | Export photos and videos with their texts | the most useful one: files usable outside the app. Photos can already be saved one by one with their texts (`mergePhoto`). Missing: many at once, and videos with FFmpeg (they must be encoded again). Write the date and position in the metadata. Offer "with" and "without" texts |
 | Favourites | a column on `memories`, a button in the viewer, a way to see only them |
-| "Ce jour-là" | memories of the same day in previous years. Everything needed is already in the database |
 | Map | positions are known, but online map tiles would reveal them to a third party. Find an offline map, or ask for consent |
 | Search in the texts | the overlays are images: needs local text recognition (OCR), uncertain on handwriting and stickers |
 

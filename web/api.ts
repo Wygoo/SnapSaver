@@ -45,8 +45,10 @@ const format = (options: Intl.DateTimeFormatOptions) => {
 export const monthLabel = format({ month: 'long', year: 'numeric' });
 export const fullDate = format({ weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' });
 export const shortDate = format({ day: 'numeric', month: 'long', year: 'numeric' });
+export const dayLabel = format({ day: 'numeric', month: 'long' });
 export const number = (n: number) => n.toLocaleString('fr-FR');
 export const plural = (n: number, one: string, many = `${one}s`) => `${number(n)} ${n > 1 ? many : one}`;
+export const yearsAgo = (years: number) => `Il y a ${plural(years, 'an')}`;
 export function fileSize(bytes: number) {
   const [unit, size] = bytes >= 1e9 ? ['Go', 1e9] : bytes >= 1e6 ? ['Mo', 1e6] : ['Ko', 1e3];
   return `${Math.max(bytes / size, 1).toLocaleString('fr-FR', { maximumFractionDigits: bytes >= 1e9 ? 1 : 0 })} ${unit}`;

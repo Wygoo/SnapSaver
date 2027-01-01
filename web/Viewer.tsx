@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { FolderPath } from './FolderPath.tsx';
-import { fullDate, get, post, type PublicMemory } from './api.ts';
+import { fullDate, get, post, yearsAgo, type PublicMemory } from './api.ts';
 import { Media } from './Media.tsx';
 import { Menu } from './Menu.tsx';
 import { useDeleteKey } from './useDeleteKey.ts';
@@ -9,6 +9,8 @@ import { useModal } from './useModal.ts';
 interface Props {
   memories: PublicMemory[];
   index: number;
+  /** The current day, when these memories are its flashbacks. */
+  flashbackOn?: string | undefined;
   /** Another window is open above: the keyboard belongs to it. */
   covered: boolean;
   onMove: (index: number) => void;
@@ -16,7 +18,7 @@ interface Props {
   onClose: () => void;
 }
 
-export function Viewer({ memories, index, covered, onMove, onDelete, onClose }: Props) {
+export function Viewer({ memories, index, flashbackOn, covered, onMove, onDelete, onClose }: Props) {
   const dialog = useModal();
   const [overlay, setOverlay] = useState(true);
   const [error, setError] = useState('');
@@ -58,6 +60,7 @@ export function Viewer({ memories, index, covered, onMove, onDelete, onClose }: 
     <dialog ref={dialog} className="viewer" aria-label="Média en plein écran" onCancel={(e) => { e.preventDefault(); onClose(); }}>
       <div className="viewer-bar">
         <div>
+          {flashbackOn && <span className="years-ago">{yearsAgo(new Date(flashbackOn).getFullYear() - new Date(memory.date).getFullYear())}</span>}
           <strong>{fullDate(memory.date)}</strong>
           {memory.lat !== null && <Place key={memory.id} memory={memory} />}
           {memory.type === 'video' && !memory.hasAudio && <span className="muted">Vidéo sans son</span>}

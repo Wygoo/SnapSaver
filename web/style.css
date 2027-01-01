@@ -88,6 +88,15 @@ progress { width: 100%; height: .7rem; }
 .month span { display: inline-block; }
 .month span::first-letter { text-transform: uppercase; }
 .photos { display: flex; }
+/* Together, the title and the cards take the FLASHBACKS height of Gallery.tsx. */
+.flashbacks-title { display: flex; flex-wrap: wrap; align-content: end; align-items: baseline; gap: .6rem; height: 48px; padding-bottom: .5rem; }
+.flashbacks { display: flex; gap: .6rem; height: 220px; padding: 4px 4px 12px; margin-left: -4px; overflow: auto hidden; }
+.flashback { position: relative; flex: none; width: 124px; height: 200px; padding: 0; overflow: hidden; border: 2px solid var(--accent); border-radius: 12px; }
+.flashback img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.flashback:hover:not(:disabled) { border-color: var(--accent); }
+.flashback:hover:not(:disabled) img { filter: brightness(1.12); }
+.flashback span { position: absolute; inset: auto 0 0; padding: 2rem .6rem .5rem; background: linear-gradient(transparent, #000c); color: #fff; font-size: .85rem; line-height: 1.35; text-align: left; }
+.flashback strong { display: block; font-size: 1rem; }
 .thumb { position: relative; border-radius: 4px; overflow: hidden; flex: none; background: var(--panel); }
 .thumb .open { display: block; width: 100%; height: 100%; padding: 0; border: 0; border-radius: 4px; overflow: hidden; }
 .pick, .on-thumb { position: absolute; top: 0; width: 44px; height: 44px; padding: 0; border: 0; background: none; opacity: 0; color: #fff; }
@@ -138,6 +147,8 @@ progress { width: 100%; height: .7rem; }
 .viewer[open] { display: flex; flex-direction: column; }
 .viewer-bar { display: flex; justify-content: space-between; align-items: center; gap: .5rem 1rem; flex-wrap: wrap; padding: .6rem 1rem; }
 .viewer-bar > div:first-child { display: flex; gap: .2rem 1rem; flex-wrap: wrap; }
+/* The colour of the flashback cards. */
+.years-ago { color: var(--accent); font-weight: 600; }
 .viewer-bar strong::first-letter { text-transform: uppercase; }
 .stage { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: space-between; padding: 0 .5rem .75rem; container-type: size; }
 .stage .media { width: min(100cqw - 7.5rem, (100cqh - .75rem) * var(--ratio)); }
